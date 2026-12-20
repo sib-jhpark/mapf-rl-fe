@@ -167,3 +167,9 @@ Core 소유 계약은 `local-map-control 1.0.0`이며 consumer 타입은 계약 
 맵 세대가 바뀌면 이전 요청·재시도 목록과 제출 잠금을 정리한다. 같은 맵으로 돌아와도 이전 세대의
 요청은 재시도하지 않는다. 맵 제어 조회의 통신 오류에서는 화면과 Fixture 사용을 유지하고 Live 쓰기만
 차단하며 자동으로 연결을 재확인한다. 맵 제어 조회는 5초 안에 응답하지 않으면 연결 오류로 처리한다.
+
+## License
+
+Original project materials are covered by the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Third-party materials retain their own terms.
+
+This license covers only this repository. The MAPF-RL Core is licensed separately.
