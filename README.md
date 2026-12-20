@@ -119,3 +119,9 @@ and live robot reports. The robot inspector displays normal passage waiting and
 blocking robot IDs while retaining `EXECUTING` / `WAIT`. A fresh report without the
 field clears the wait. Motion preview times are explicitly estimates and do not
 provide motion permission. Deploy with the matching Core and Simulator.
+
+## License
+
+Original project materials are covered by the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Third-party materials retain their own terms.
+
+This license covers only this repository. The MAPF-RL Core is licensed separately.
