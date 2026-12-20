@@ -73,3 +73,9 @@ Node clicks without a robot still inspect the node. The task queue displays serv
 progress and failures, and retries uncertain submissions with the same requestId.
 New Order also uses the inline task queue form so the map remains visible.
 Fixture mode supports movement previews; station actions require a supporting live Simulator.
+
+## License
+
+Original project materials are covered by the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Third-party materials retain their own terms.
+
+This license covers only this repository. The MAPF-RL Core is licensed separately.
