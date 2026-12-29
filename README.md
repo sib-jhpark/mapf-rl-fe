@@ -129,6 +129,8 @@ PostgreSQL 기록과 durable spool을 만들지 않는다. Redis 유실 후 최�
 주문·완료·취소·안전·station 전이는 선행 durable 상태 보고와 기존 ACK/spool을 유지한다.
 telemetry 연결 단절 또는 3초 ACK 부재는 Simulator hold를 유발하며 최신 ACK와 기존 안전
 조건 확인 후 재개한다. FE는 두 순번을 독립 관리하고 연결 유실 시 stale·snapshot 복구를 한다.
+FE는 일반 보고를 로봇별 최신값으로 모아 100ms마다 한 번에 반영한다. 한 묶음에 로봇 ID 인덱스를
+한 번 만들고 상태 배열을 최대 한 번 복사한다. 주문과 안전 이벤트의 전달 경로는 유지한다.
 미지원 Core는 legacy DB 보고 경로를 사용하며 Redis 장애는 자동 fallback 사유가 아니다.
 일반 상태 DB sampling은 없다. 이전 이미지·저장 볼륨은 배포와 rollback 시 보존한다.
 

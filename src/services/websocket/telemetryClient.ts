@@ -18,7 +18,7 @@ export class TelemetryClient {
 
   constructor(
     private callbacks: {
-      onState: (robotId: string, data: Record<string, unknown>) => void;
+      onBatch: (reports: ReadonlyMap<string, Record<string, unknown>>) => void;
       onReady: () => void;
       onStale: () => void;
     },
@@ -55,9 +55,12 @@ export class TelemetryClient {
     this.socket = socket;
     this.lastFrame = Date.now();
     this.flush = setInterval(() => {
-      for (const [robotId, data] of this.pending)
-        this.callbacks.onState(robotId, data);
-      this.pending.clear();
+      if (!this.pending.size) return;
+      // React can consume or replay a dispatched action after the next flush.
+      // Give it ownership of this map, including its insertion order.
+      const batch = this.pending;
+      this.pending = new Map();
+      this.callbacks.onBatch(batch);
     }, 100);
     this.watchdog = setInterval(() => {
       if (Date.now() - this.lastFrame > 3000) socket.close();
@@ -101,11 +104,8 @@ export class TelemetryClient {
           data.sessionEpoch !== message.sessionEpoch
         )
           throw new Error("Epoch mismatch");
-        if (
-          Date.now() - Date.parse(data.observedAt) > 15000 ||
-          Date.parse(data.observedAt) - Date.now() > 1000 ||
-          !Number.isFinite(Date.parse(data.observedAt))
-        )
+        const age = Date.now() - Date.parse(data.observedAt);
+        if (!Number.isFinite(age) || age > 15000 || age < -1000)
           throw new Error("Stale telemetry");
         this.observed.set(message.robotId, {
           epoch: message.sessionEpoch,

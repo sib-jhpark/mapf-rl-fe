@@ -39,6 +39,10 @@ import { adaptRasterMap } from "../../contracts/adapters/mapAdapter.ts";
 
 export type ReconciliationAction =
   | {
+      type: "TELEMETRY_BATCH_RECEIVED";
+      reports: ReadonlyMap<string, Record<string, unknown>>;
+    }
+  | {
       type: "TELEMETRY_RECEIVED";
       robotId: string;
       data: Record<string, unknown>;
@@ -323,14 +327,30 @@ function applyRobot(
   event: StreamEnvelope,
   operation: OperationsEventPayload,
 ): AuthoritativeSnapshot {
+  const existing = snapshot.robots.find(
+    (robot) => robot.id === operation.entityId,
+  );
+  const robot = projectRobot(snapshot, existing, operation, event.occurredAt);
+  if (!robot) return snapshot;
+  return {
+    ...snapshot,
+    robots: existing
+      ? snapshot.robots.map((value) => (value.id === robot.id ? robot : value))
+      : [...snapshot.robots, robot],
+  };
+}
+
+function projectRobot(
+  snapshot: AuthoritativeSnapshot,
+  existing: Robot | undefined,
+  operation: OperationsEventPayload,
+  occurredAt: string,
+): Robot | undefined {
   const payload = adaptRobotStateReport({
     ...operation.data,
     robotId: operation.entityId,
     stateVersion: operation.entityVersion,
   });
-  const existing = snapshot.robots.find(
-    (robot) => robot.id === operation.entityId,
-  );
   const epoch = payload.sessionEpoch ?? existing?.sessionEpoch;
   const boot =
     typeof operation.data.simulatorBootId === "string"
@@ -344,8 +364,8 @@ function applyRobot(
           boot !== existing.simulatorBootId) ||
           operation.entityVersion < (existing.stateVersion ?? 0))))
   )
-    return snapshot;
-  const robot: Robot = {
+    return;
+  return {
     id: operation.entityId,
     contentDigestSha256: operation.contentDigestSha256,
     stateVersion: operation.entityVersion,
@@ -353,7 +373,7 @@ function applyRobot(
     occurredAtUtc:
       typeof operation.data.observedAt === "string"
         ? operation.data.observedAt
-        : event.occurredAt,
+        : occurredAt,
     pose: payload.pose,
     operationalState: payload.operationalState,
     connectivity: payload.connectivity,
@@ -372,12 +392,55 @@ function applyRobot(
       snapshot.bufferStates?.[operation.entityId] ?? existing?.bufferState,
     batteryPercent: payload.batteryPercent ?? existing?.batteryPercent ?? 100,
   };
-  return {
-    ...snapshot,
-    robots: existing
-      ? snapshot.robots.map((value) => (value.id === robot.id ? robot : value))
-      : [...snapshot.robots, robot],
-  };
+}
+
+// Each key occurs once per flush. Keep the snapshot's order, append new IDs
+// in arrival order, and never advance the durable stream cursor here.
+function applyTelemetryBatch(
+  state: ReconciliationState,
+  reports: ReadonlyMap<string, Record<string, unknown>>,
+): ReconciliationState {
+  const { snapshot } = state;
+  if (!snapshot || !reports.size) return state;
+  const slots = new Map<string, number>();
+  snapshot.robots.forEach((robot, i) => slots.set(robot.id, i));
+  let robots: Robot[] | undefined;
+  for (const [robotId, data] of reports) {
+    const index = slots.get(robotId);
+    const existing = index === undefined ? undefined : snapshot.robots[index];
+    const epoch = Number(data.sessionEpoch);
+    const version = Number(data.stateVersion);
+    if (!Number.isSafeInteger(epoch) || !Number.isSafeInteger(version))
+      continue;
+    if (
+      existing &&
+      (epoch < (existing.sessionEpoch ?? 0) ||
+        (epoch === existing.sessionEpoch &&
+          existing.simulatorBootId !== undefined &&
+          data.simulatorBootId !== existing.simulatorBootId) ||
+        (epoch === (existing.sessionEpoch ?? 0) &&
+          version <= (existing.stateVersion ?? 0)))
+    )
+      continue;
+    const robot = projectRobot(
+      snapshot,
+      existing,
+      {
+        entityType: "ROBOT",
+        entityId: robotId,
+        entityVersion: version,
+        contentDigestSha256: "",
+        data,
+      },
+      String(data.observedAt),
+    );
+    if (!robot) continue;
+    robots ??= snapshot.robots.slice();
+    if (index === undefined) robots.push(robot);
+    else robots[index] = robot;
+  }
+  if (!robots) return state;
+  return { ...state, telemetryStale: false, snapshot: { ...snapshot, robots } };
 }
 
 const ORDER_STATES = new Set<OrderLifecycleState>([
@@ -783,50 +846,10 @@ export function reconciliationReducer(
   if (action.type === "TELEMETRY_STALE") {
     return { ...state, telemetryStale: true };
   }
-  if (action.type === "TELEMETRY_RECEIVED") {
-    if (!state.snapshot) return state;
-    const data = action.data;
-    const existing = state.snapshot.robots.find(
-      (robot) => robot.id === action.robotId,
-    );
-    const epoch = Number(data.sessionEpoch);
-    const version = Number(data.stateVersion);
-    if (!Number.isSafeInteger(epoch) || !Number.isSafeInteger(version))
-      return state;
-    if (
-      existing &&
-      (epoch < (existing.sessionEpoch ?? 0) ||
-        (epoch === existing.sessionEpoch &&
-          existing.simulatorBootId !== undefined &&
-          data.simulatorBootId !== existing.simulatorBootId) ||
-        (epoch === (existing.sessionEpoch ?? 0) &&
-          version <= (existing.stateVersion ?? 0)))
-    )
-      return state;
-    const operation: OperationsEventPayload = {
-      entityType: "ROBOT",
-      entityId: action.robotId,
-      entityVersion: version,
-      contentDigestSha256: "",
-      data,
-    };
-    const event: StreamEnvelope = {
-      contractVersion: "1.0.0",
-      messageType: "operations.event",
-      messageId: "telemetry",
-      producer: { kind: "CORE", id: "core" },
-      occurredAt: String(data.observedAt),
-      correlationId: "",
-      eventSequence: 0,
-      payload: { ...operation },
-    };
-    const snapshot = applyRobot(state.snapshot, event, operation);
-    return {
-      ...state,
-      telemetryStale: false,
-      snapshot,
-    };
-  }
+  if (action.type === "TELEMETRY_BATCH_RECEIVED")
+    return applyTelemetryBatch(state, action.reports);
+  if (action.type === "TELEMETRY_RECEIVED")
+    return applyTelemetryBatch(state, new Map([[action.robotId, action.data]]));
   if (action.type === "SNAPSHOT_REPLACED") {
     let snapshot = action.snapshot;
     let sequence = snapshot.cursor.eventSequence;

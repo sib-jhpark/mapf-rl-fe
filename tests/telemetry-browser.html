@@ -50,12 +50,13 @@
       const cursor = state.cursor.eventSequence,
         initial = state.snapshot.robots.find((r) => r.id === "robot-01");
       let snapshots = 0;
+      const batches = [];
       const client = new TelemetryClient({
-        onState: (robotId, data) => {
+        onBatch: (reports) => {
+          batches.push(reports);
           state = reconciliationReducer(state, {
-            type: "TELEMETRY_RECEIVED",
-            robotId,
-            data,
+            type: "TELEMETRY_BATCH_RECEIVED",
+            reports,
           });
         },
         onStale: () => {
@@ -102,11 +103,20 @@
           telemetryVersion: "1.0.0",
           messageType: "telemetry.ready",
         });
+        emit(socket, frame(0, initial.stateVersion + 9));
+        emit(socket, {
+          ...frame(1, initial.stateVersion + 10),
+          robotId: "robot-02",
+        });
         emit(socket, frame(1, initial.stateVersion + 10));
         await wait(150);
         check(
-          robot().pose.xMeters === 10 && state.cursor.eventSequence === cursor,
-          "telemetry updates pose without advancing durable cursor",
+          batches.length === 1 &&
+            batches[0].size === 2 &&
+            robot().stateVersion === initial.stateVersion + 10 &&
+            robot().pose.xMeters === 10 &&
+            state.cursor.eventSequence === cursor,
+          "one batch publishes each latest pose without advancing the durable cursor",
         );
         const version = robot().stateVersion;
         emit(socket, frame(1, version + 1));
@@ -114,7 +124,7 @@
         emit(socket, frame(2, version + 3, initial.sessionEpoch - 1));
         await wait(150);
         check(
-          robot().stateVersion === version,
+          robot().stateVersion === version && batches.length === 1,
           "duplicate, reversed and older epoch telemetry are ignored",
         );
         state = reconciliationReducer(state, {
@@ -147,14 +157,18 @@
         emit(reconnect, frame(3, version + 1));
         await wait(150);
         check(
-          snapshots === 2 && robot().freshness === "CURRENT",
+          snapshots === 2 &&
+            batches.length === 2 &&
+            batches[0].size === 2 &&
+            batches[1].size === 1 &&
+            robot().freshness === "CURRENT",
           "reconnect recovers latest snapshot and fresh state",
         );
         client.stop();
         const count = sockets.length;
         window.fetch = async () => ({ ok: false, status: 500 });
         const unavailable = new TelemetryClient({
-          onState() {},
+          onBatch() {},
           onReady() {},
           onStale() {},
         });

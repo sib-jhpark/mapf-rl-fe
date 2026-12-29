@@ -499,8 +499,8 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
     wsClientRef.current = ws;
     ws.connect();
     const telemetry = new TelemetryClient({
-      onState: (robotId, data) =>
-        dispatch({ type: "TELEMETRY_RECEIVED", robotId, data }),
+      onBatch: (reports) =>
+        dispatch({ type: "TELEMETRY_BATCH_RECEIVED", reports }),
       onReady: () => {
         void loadSnapshotRef.current();
       },
