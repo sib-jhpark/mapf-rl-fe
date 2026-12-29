@@ -1,0 +1,101 @@
+import type {
+  TrainingFrame,
+  Trajectory,
+} from "../../contracts/adapters/localTraining.ts";
+import { labYaw } from "./geometry.ts";
+
+export interface ObserverRow {
+  slot: number;
+  jobs: number;
+  kind: 0 | 1 | 2 | 3 | 4;
+  phase:
+    | "empty"
+    | "engage"
+    | "lift"
+    | "carry"
+    | "pick"
+    | "place"
+    | "held"
+    | "active";
+  yaw: number;
+}
+
+// The displayed speed is a measurement over one recorded interval. Live
+// polling can skip ticks and never supplies this value.
+export function replaySpeed(clip: Trajectory, tick: number, slot: number) {
+  const i = Math.floor(tick);
+  if (i < 0 || i >= clip.periodTicks) return;
+  const a = clip.frames[i]?.[slot];
+  const b = clip.frames[(i + 1) % clip.frames.length]?.[slot];
+  if (!a || !b) return;
+  return (Math.hypot(a[0] - b[0], a[1] - b[1]) * 1000) / clip.tickMs;
+}
+
+// Index a single preview loop. The final cargo sample preserves cargo identity
+// across the seam, whereas the first sample can reorder identical units.
+export function deliverySchedule(c: Trajectory): number[][] {
+  const ticks = c.frames[0].map((): number[] => []);
+  if (c.kind !== "preview") return ticks;
+  const cargo = c.cargoFrames ?? [];
+  for (let t = 1; t < cargo.length; t++) {
+    cargo[t].forEach((pose, i) => {
+      const owner = cargo[t - 1][i][5];
+      if (owner >= 0 && pose[5] === -1) ticks[owner].push(t % c.periodTicks);
+    });
+  }
+  for (const { slot, place } of c.transfers ?? []) {
+    // The discharge head releases the carton on the belt 19 ticks after arrival.
+    ticks[slot].push((place + 19) % c.periodTicks);
+  }
+  for (const row of ticks) row.sort((a, b) => a - b);
+  return ticks;
+}
+
+export function observerStats(
+  frame: TrainingFrame,
+  schedule?: number[][],
+): ObserverRow[] {
+  const preview = frame.kind === "preview";
+  const rows = frame.robots.map(
+    (robot, slot): ObserverRow => ({
+      slot,
+      jobs: preview
+        ? (schedule?.[slot]?.reduce(
+            (n, tick) => n + Number(tick <= frame.tick),
+            0,
+          ) ?? 0)
+        : robot.jobs,
+      kind: 0,
+      phase: robot.held ? "held" : preview ? "empty" : "active",
+      yaw: robot.yawRadians ?? labYaw(robot.heading),
+    }),
+  );
+  if (!preview) return rows;
+
+  for (const [kind, , , , lift, owner, extension] of frame.cargo ?? []) {
+    if (owner < 0 || (kind !== 1 && kind !== 2 && kind !== 3)) continue;
+    const row = rows[owner];
+    row.kind = kind;
+    row.phase =
+      lift === 1 ? "carry" : lift > 0 || extension > 0 ? "lift" : "engage";
+  }
+  for (const slot of frame.cartons ?? []) {
+    rows[slot].kind = 4;
+    rows[slot].phase = "carry";
+  }
+  for (const { slot, elapsed, pick } of frame.conveyors ?? []) {
+    if (
+      slot === undefined ||
+      elapsed === undefined ||
+      elapsed < 0 ||
+      elapsed > 24
+    )
+      continue;
+    rows[slot].kind = 4;
+    rows[slot].phase = pick ? "pick" : "place";
+  }
+  for (const row of rows) {
+    if (frame.robots[row.slot].held) row.phase = "held";
+  }
+  return rows;
+}

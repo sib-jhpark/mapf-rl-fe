@@ -11,3 +11,7 @@ src/contracts/queue.generated.ts
 
 src/contracts/buffer.generated.ts
 src/contracts/fixtures/warehouse-mega-map.json
+
+# Compact generated Rust recording and the verbatim Core contract example
+public/models/preview-24.json
+src/contracts/fixtures/live-training.example.json

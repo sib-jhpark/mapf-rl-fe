@@ -1,4 +1,9 @@
 import {
+  adaptTraining,
+  adaptTrajectory,
+  type TrainingCommand,
+} from "../../contracts/adapters/localTraining.ts";
+import {
   isLiveMapAvailable,
   mapGenerationHeaders,
 } from "../maps/mapGeneration.ts";
@@ -140,6 +145,31 @@ export class CoreApiClient {
   ) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.csrfTokenProvider = csrfTokenProvider;
+  }
+
+  async fetchTraining(options: FetchSnapshotOptions & { motion?: boolean } = {}) {
+    const path = "/api/v1/local-training" + (options.motion ? "?motion=1" : "");
+    return adaptTraining(await this.getJson(path, options));
+  }
+
+  async trainingReplay(runId: string, generation: number, signal: AbortSignal) {
+    return adaptTrajectory(
+      await this.getJson(
+        `/api/v1/local-training/${encodeURIComponent(runId)}/replay/${generation}`,
+        { signal },
+      ),
+      "continuous",
+    );
+  }
+
+  async commandTraining(command: TrainingCommand) {
+    const action = "runId" in command ? "stop" : "start";
+    const result = await this.postMutation(
+      `${this.baseUrl}/api/v1/local-training/${action}`,
+      command,
+      { requestId: command.requestId, timeoutMs: 5000 },
+    );
+    return adaptTraining(result.data);
   }
 
   async fetchLocalMaps(): Promise<LocalMapState | null> {
@@ -443,7 +473,9 @@ export class CoreApiClient {
   ): Promise<MutationOutcome> {
     if (
       !isLiveMapAvailable() &&
-      url !== `${this.baseUrl}/api/v1/local-maps/activate`
+      url !== `${this.baseUrl}/api/v1/local-maps/activate` &&
+      url !== `${this.baseUrl}/api/v1/local-training/start` &&
+      url !== `${this.baseUrl}/api/v1/local-training/stop`
     ) {
       throw new ProblemError(
         normalizeProblem({
