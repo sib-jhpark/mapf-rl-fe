@@ -19,7 +19,6 @@ import {
   Clock,
   Sparkles,
   Sliders,
-  Cpu,
   BarChart3,
   Search,
   Filter,
@@ -354,127 +353,9 @@ export const ScenariosPage: React.FC = () => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* 3. PoliciesPage: RL Policy Weights & Package Rollout Matrix                */
+/* 3. PoliciesPage: local policy training                                      */
 /* -------------------------------------------------------------------------- */
-export const PoliciesPage: React.FC = () => {
-  const ko = useAppConfig().language === "ko";
-  const policies = [
-    {
-      id: "rl-cardinal-ppo/0.4.2",
-      name: "Cardinal PPO Dense Corridor Policy",
-      version: "0.4.2",
-      status: "ACTIVE",
-      deployedTo: "4 Robots (100%)",
-      checksum:
-        "5555555555555555555555555555555555555555555555555555555555555555",
-      successRate: "99.8%",
-      makespanImprovement: "+18.4%",
-    },
-    {
-      id: "cardinal-baseline/1.0.0",
-      name: "Deterministic A* + Space-Time Reservation",
-      version: "1.0.0",
-      status: "STANDBY",
-      deployedTo: "Fallback Safe Mode",
-      checksum:
-        "4444444444444444444444444444444444444444444444444444444444444444",
-      successRate: "100.0%",
-      makespanImprovement: "0.0% (Baseline)",
-    },
-  ];
-
-  return (
-    <div className="w-full max-w-none px-4 sm:px-6 space-y-5 sm:space-y-6">
-      <TrainingPanel />
-      <h2 className="flex items-center gap-2 font-bold">
-        <Cpu className="w-4 h-4" />
-        {ko ? "정책 패키지 예시 · 데모 데이터" : "Policy packages · demo data"}
-      </h2>
-
-      {/* Policies List */}
-      <div className="space-y-4">
-        {policies.map((p) => (
-          <div key={p.id} className="apple-card p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-black/[0.04] dark:border-white/[0.06] pb-4">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h3 className="text-sm font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {p.name}
-                  </h3>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                      p.status === "ACTIVE"
-                        ? "bg-[#34C759]/10 text-[#34C759] border-[#34C759]/20"
-                        : "bg-black/5 dark:bg-white/10 text-[#86868B] border-transparent"
-                    }`}
-                  >
-                    {p.status}
-                  </span>
-                </div>
-                <span className="font-mono text-xs text-[#0071E3] dark:text-[#2997FF] font-semibold mt-0.5 block">
-                  {p.id}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  disabled
-                  className="px-3 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium opacity-50"
-                >
-                  Inspect Checkpoint
-                </button>
-                {p.status !== "ACTIVE" && (
-                  <button
-                    disabled
-                    className="px-3 py-1.5 rounded-full bg-[#0071E3] dark:bg-[#2997FF] text-white text-xs font-semibold opacity-50"
-                  >
-                    Promote to Active
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Metrics Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
-              <div className="p-3 bg-[#F5F5F7] dark:bg-[#252528] rounded-xl">
-                <span className="block text-[10px] text-[#86868B] mb-0.5">
-                  Deployed Scope
-                </span>
-                <span className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  {p.deployedTo}
-                </span>
-              </div>
-              <div className="p-3 bg-[#F5F5F7] dark:bg-[#252528] rounded-xl">
-                <span className="block text-[10px] text-[#86868B] mb-0.5">
-                  Success Rate
-                </span>
-                <span className="font-bold text-[#34C759] dark:text-[#30D158]">
-                  {p.successRate}
-                </span>
-              </div>
-              <div className="p-3 bg-[#F5F5F7] dark:bg-[#252528] rounded-xl">
-                <span className="block text-[10px] text-[#86868B] mb-0.5">
-                  Efficiency Gain
-                </span>
-                <span className="font-bold text-[#0071E3] dark:text-[#2997FF]">
-                  {p.makespanImprovement}
-                </span>
-              </div>
-              <div className="p-3 bg-[#F5F5F7] dark:bg-[#252528] rounded-xl">
-                <span className="block text-[10px] text-[#86868B] mb-0.5">
-                  SHA-256 Digest
-                </span>
-                <span className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7] truncate block">
-                  {p.checksum.slice(0, 16)}...
-                </span>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
+export const PoliciesPage: React.FC = () => <TrainingPanel />;
 
 /* -------------------------------------------------------------------------- */
 /* 4. EventsPage: Persistent Incident Center & Safety Audit Logs              */

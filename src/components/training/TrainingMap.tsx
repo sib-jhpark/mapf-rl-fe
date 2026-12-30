@@ -1,3 +1,6 @@
+import { drawPlanSample } from "./centerPaint.ts";
+import { MapGuide } from "../map/MapGuide.tsx";
+import type { MapNodeType } from "../../domain/map/types.ts";
 import {
   useCallback,
   useEffect,
@@ -24,7 +27,10 @@ import {
   type Display,
 } from "./playback.ts";
 import { openPlan } from "./trainingPlan.ts";
-import { distributionPreview } from "./centerDemo.ts";
+import { PlanNodeInspector } from "./PlanNodeInspector.tsx";
+import type { PlanNode } from "./planNode.ts";
+import { trainingViewport } from "./trainingViewport.ts";
+import { distributionPreview, isCenterFrame } from "./centerDemo.ts";
 import { centerCount, centerZones } from "./centerLayout.ts";
 import {
   LivePlayback,
@@ -37,11 +43,12 @@ import {
 import { ObserverHud } from "./ObserverHud.tsx";
 
 type Source = "preview" | "live" | "replay";
-type View = "2D" | "3D";
+export type View = "2D" | "control" | "3D";
 type Props = {
   progress?: TrainingProgress | null;
   wantMotion?: { current: boolean };
   training: ReactNode;
+  children: ReactNode;
   context?: string;
   active: boolean;
   live: boolean;
@@ -64,17 +71,25 @@ export function TrainingMap({
   runId,
   replayGeneration,
   training,
+  children,
   context,
 }: Props) {
-  const ko = useAppConfig().language === "ko";
+  const { language, theme } = useAppConfig();
+  const ko = language === "ko";
   const [source, setSource] = useState<Source>(active ? "live" : "preview");
   const [loadedRun, setLoadedRun] = useState(runId);
   const [generation, setGeneration] = useState(0);
   const [clip, setClip] = useState<Trajectory>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [renderer, setRenderer] = useState<View | "WebGL 2">("3D");
-  const mode = renderer === "2D" ? "2D" : "3D";
+  const [spatial, setSpatial] = useState(false);
+  const [control, setControl] = useState(true);
+  const [layers, setLayers] = useState({
+    labels: true,
+    goals: true,
+    trails: false,
+  });
+  const [zoom, setZoom] = useState(100);
   const [failed, setFailed] = useState(false);
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<LiveView | null>(null);
@@ -82,38 +97,22 @@ export function TrainingMap({
   const presented = useRef<LiveView>();
   const playback = useMemo(() => new LivePlayback(), []);
   const counts = useRef({ drawn: 0, received: 0 });
+  const [hovered, setHovered] = useState<MapNodeType>();
+  const [node, setNode] = useState<PlanNode>();
   const [selected, setSelected] = useState(0);
   const [follow, setFollow] = useState(false);
-  const [cap, setCap] = useState(60);
+  const [cap, setCap] = useState(30);
   const [speed, setSpeed] = useState(1);
-  const [ids, setIds] = useState(false);
+  const [overlay, setOverlay] = useState(false);
   const [clean, setClean] = useState(false);
   const [low, setLow] = useState(false);
   const [sample, setSample] = useState<TrainingFrame>();
   const [fps, setFps] = useState(0);
-  const [backend, setBackend] = useState("");
+  const [backend, setBackend] = useState("2D");
   const display = useRef<Display>();
-  const [quality, setQuality] = useState<Quality>("auto");
-  // A canvas bound to a lost WebGPU device cannot acquire a WebGL context.
-  const canvas = useMemo(() => document.createElement("canvas"), [renderer]);
-  const pins = useMemo(() => document.createElement("div"), [canvas]);
-  const observerHost = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const parent = observerHost.current;
-    canvas.className =
-      "h-full w-full block " +
-      (mode === "3D"
-        ? "cursor-grab active:cursor-grabbing"
-        : "cursor-crosshair");
-    canvas.setAttribute("aria-label", ko ? "AMR 시뮬레이션" : "AMR simulation");
-    pins.className = "amr-pins";
-    pins.setAttribute("aria-hidden", "true");
-    parent!.append(canvas, pins);
-    return () => {
-      canvas.remove();
-      pins.remove();
-    };
-  }, [canvas, pins, ko, mode]);
+  const [quality, setQuality] = useState<Quality>("balanced");
+  const planCanvas = useRef<HTMLCanvasElement>(null);
+  const sceneHost = useRef<HTMLDivElement>(null);
   const elapsed = useRef(0);
   const playing = source !== "live";
   const packet = useMemo(
@@ -136,6 +135,7 @@ export function TrainingMap({
     setPaused(false);
     setFrozen(null);
     setHudView(undefined);
+    setNode(undefined);
     setSelected(0);
     setFollow(false);
     setLow(false);
@@ -176,8 +176,37 @@ export function TrainingMap({
   // A single presentation clock across both views. Keep per-frame motion off
   // React's render path. Never synthesize motion between disjoint packets.
   const camera = useMemo(
-    () => ({ ids, clean, low, quality, cap }),
-    [ids, clean, low, quality, cap],
+    () => ({
+      spatial,
+      ids: layers.labels,
+      clean,
+      low,
+      quality,
+      cap,
+      plan: {
+        ...layers,
+        control,
+        ko,
+        overlay,
+        dark: theme === "dark",
+        clip,
+        node,
+      },
+    }),
+    [
+      spatial,
+      layers,
+      clean,
+      low,
+      quality,
+      cap,
+      control,
+      ko,
+      overlay,
+      theme,
+      clip,
+      node,
+    ],
   );
   const settings = useRef({
     camera,
@@ -202,6 +231,7 @@ export function TrainingMap({
     const switched = !!previous && (!next || !sameScene(previous, next));
     if (switched) {
       // Slot numbers are scoped to a single episode, even on the same floor.
+      setNode(undefined);
       setSelected(0);
       setFollow(false);
       setLow(false);
@@ -257,6 +287,7 @@ export function TrainingMap({
   }, [progress?.frame]);
 
   const selectRobot = useCallback((i: number, track = true) => {
+    setNode(undefined);
     setSelected(i);
     if (track) {
       setFollow(true);
@@ -265,7 +296,8 @@ export function TrainingMap({
   }, []);
 
   useEffect(() => {
-    const el = canvas;
+    const el = planCanvas.current!;
+    const host = sceneHost.current!;
     const lifetime = new AbortController();
     const { signal } = lifetime;
     let visible = false,
@@ -310,22 +342,62 @@ export function TrainingMap({
       visible = entries[entries.length - 1].isIntersecting;
       syncVisibility();
     });
-    observer.observe(el);
-    const fail = () => {
-      if (signal.aborted) return;
-      cancelAnimationFrame(raf);
-      if (renderer === "3D" && display.current?.backend === "WebGPU") {
-        setRenderer("WebGL 2");
-        return;
-      }
-      setFailed(true);
-      setRenderer("2D");
-    };
+    observer.observe(el.parentElement!);
+    const plan = openPlan(
+      el,
+      signal,
+      selectRobot,
+      requestDraw,
+      setZoom,
+      () => {
+        // A drag can schedule a frame before React commits the new HUD state.
+        settings.current.follow = false;
+        setFollow(false);
+        setLow(false);
+      },
+      setNode,
+      setHovered,
+    );
+    display.current = plan;
+    setBackend(plan.backend);
+    const viewport = trainingViewport(
+      plan,
+      async (owner, lost, forceWebGL) => {
+        const { openTrainingScene } = await import("./trainingScene.ts");
+        if (owner.aborted) return;
+        // A lost WebGPU device needs a fresh canvas for its WebGL fallback.
+        const canvas = document.createElement("canvas");
+        const pins = document.createElement("div");
+        pins.className = "amr-pins";
+        pins.setAttribute("aria-hidden", "true");
+        host.append(canvas, pins);
+        owner.addEventListener("abort", () => host.replaceChildren(), {
+          once: true,
+        });
+        return openTrainingScene(
+          canvas,
+          owner,
+          lost,
+          requestDraw,
+          pins,
+          selectRobot,
+          forceWebGL,
+        );
+      },
+      () => {
+        refresh.current = true;
+        requestDraw();
+      },
+      () => {
+        if (!settings.current.camera.spatial) return;
+        setSpatial(false);
+        setFailed(true);
+      },
+    );
     function animate(time: number) {
       raf = 0;
       if (signal.aborted) return;
-      const view = display.current;
-      if (!view || !visible || document.hidden) {
+      if (!visible || document.hidden) {
         last = 0;
         return;
       }
@@ -361,18 +433,24 @@ export function TrainingMap({
         refresh.current = false;
         return;
       }
-      try {
-        view.draw(pose, pose.robots[selected] ? selected : 0, follow, {
-          ...settings.current.camera,
+      const { camera } = settings.current;
+      const view = viewport.draw(
+        camera.spatial,
+        pose,
+        pose.robots[selected] ? selected : 0,
+        follow,
+        {
+          ...camera,
+          plan: { ...camera.plan, motion: viewNow?.packet.motion },
           moving,
           stopped: clip ? paused : !!frozen,
-        });
-      } catch (e) {
-        if (mode === "3D") {
-          fail();
-          return;
-        }
-        throw e;
+        },
+      );
+      if (display.current !== view) {
+        display.current = view;
+        setBackend(view.backend);
+        setFps(0);
+        windowStart = draws = 0;
       }
       const prior = presented.current;
       if (viewNow) {
@@ -411,30 +489,6 @@ export function TrainingMap({
         windowStart = 0;
       }
     }
-    async function open() {
-      setBackend("");
-      setFps(0);
-      const module =
-        mode === "3D" ? await import("./trainingScene.ts") : undefined;
-      if (signal.aborted) return;
-      const view = module
-        ? await module.openTrainingScene(
-            el,
-            signal,
-            fail,
-            requestDraw,
-            pins,
-            selectRobot,
-            renderer === "WebGL 2",
-          )
-        : openPlan(el, signal, selectRobot, requestDraw);
-      if (!view || signal.aborted) return;
-      display.current = view;
-      setBackend(view.backend);
-      refresh.current = true;
-      requestDraw();
-    }
-    void open().catch(fail);
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
@@ -442,9 +496,10 @@ export function TrainingMap({
       if (wantMotion) wantMotion.current = false;
       wake.current = undefined;
       lifetime.abort();
+      viewport.release();
       display.current = undefined;
     };
-  }, [mode, renderer, canvas, pins, playback, wantMotion, selectRobot]);
+  }, [playback, wantMotion, selectRobot]);
 
   function seek(tick: number) {
     if (!clip) return;
@@ -458,9 +513,7 @@ export function TrainingMap({
     const at = inspection(clip, kind);
     if (!at) return;
     seek(at.tick);
-    setSelected(at.slot);
-    setFollow(true);
-    setLow(true);
+    selectRobot(at.slot);
     setPaused(false);
   }
   function pause() {
@@ -504,7 +557,7 @@ export function TrainingMap({
   const placeholder = (
     <div
       role={error ? "alert" : "status"}
-      className="absolute inset-0 bg-[#393935] flex gap-3 items-center justify-center text-center px-5 text-stone-200"
+      className="absolute inset-0 oh-placeholder flex gap-3 items-center justify-center text-center px-5"
     >
       {error ? (
         <>
@@ -531,7 +584,10 @@ export function TrainingMap({
     setFps(0);
   }
   function changeView(view: View) {
-    if (view !== mode) setRenderer(view);
+    setHovered(undefined);
+    if (view !== "control") setNode(undefined);
+    if (view !== "3D") setControl(view === "control");
+    setSpatial(view === "3D");
     setFailed(false);
   }
   return (
@@ -540,11 +596,21 @@ export function TrainingMap({
       frame={current}
       clip={clip}
       slot={slot}
-      mode={mode}
-      ids={ids}
-      toggleIds={() => setIds((v) => !v)}
+      mode={spatial ? "3D" : control ? "control" : "2D"}
+      plan={{
+        layers,
+        zoom,
+        adjust: (factor) => display.current?.zoom?.(factor),
+        toggle: (key) => setLayers((old) => ({ ...old, [key]: !old[key] })),
+      }}
+      overlay={overlay}
+      toggleOverlay={() => setOverlay((v) => !v)}
       clean={clean}
-      setClean={setClean}
+      dismissNode={node ? () => setNode(undefined) : undefined}
+      setClean={(clean) => {
+        if (clean) setNode(undefined);
+        setClean(clean);
+      }}
       low={low && follow}
       toggleLow={() => {
         setLow(!(low && follow));
@@ -576,8 +642,57 @@ export function TrainingMap({
       context={!playing ? (shownPacket?.context ?? context) : sourceName}
       surface={
         <>
-          <div ref={observerHost} className="amr-viewport" />
-          {(!current || !backend) && placeholder}
+          <div className="amr-viewport" data-spatial={backend !== "2D"}>
+            <canvas
+              ref={planCanvas}
+              tabIndex={
+                control && !spatial && !clean && current ? 0 : undefined
+              }
+              aria-description={
+                control && !spatial && !clean
+                  ? ko
+                    ? "Enter로 중앙 노드 선택, 방향키로 이동, Esc로 닫기"
+                    : "Enter selects the centre node. Use arrows to move and Escape to close."
+                  : undefined
+              }
+              aria-label={ko ? "AMR 시뮬레이션" : "AMR simulation"}
+            />
+            <div
+              ref={sceneHost}
+              className="amr-spatial"
+              role="img"
+              aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
+            />
+            {current &&
+              isCenterFrame(current) &&
+              !spatial &&
+              backend === "2D" &&
+              !clean &&
+              !overlay && (
+                <MapGuide
+                  drawSample={control ? undefined : drawPlanSample}
+                  hovered={node || follow ? undefined : hovered}
+                />
+              )}
+            {node && current && control && !spatial && !clean && (
+              <PlanNodeInspector
+                key={node.id}
+                node={node}
+                frame={current}
+                ko={ko}
+                close={() => {
+                  setNode(undefined);
+                  planCanvas.current?.focus({ preventScroll: true });
+                }}
+              />
+            )}
+          </div>
+          {!current && placeholder}
+          {current && spatial && backend === "2D" && (
+            <div role="status" className="oh-loading">
+              {ko ? "3D 준비 중…" : "Preparing 3D…"}
+            </div>
+          )}
         </>
       }
       notice={
@@ -601,6 +716,7 @@ export function TrainingMap({
       }
       select={selectRobot}
       toggleFollow={() => {
+        setNode(undefined);
         setFollow(!follow);
         setLow(!follow);
       }}
@@ -614,6 +730,7 @@ export function TrainingMap({
       view={changeView}
       rate={rate}
       training={training}
+      trainingSettings={children}
       quality={quality}
       setQuality={setQuality}
       sources={

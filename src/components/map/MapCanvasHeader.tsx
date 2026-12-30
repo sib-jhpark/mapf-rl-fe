@@ -144,6 +144,7 @@ export const MapCanvasHeader: React.FC<MapCanvasHeaderProps> = ({
               {layers.map((layer) => (
                 <button
                   key={layer.id}
+                  aria-pressed={layer.active}
                   onClick={layer.onToggle}
                   className={`px-2 h-7 rounded-lg text-[11px] font-medium flex items-center gap-1 transition-all cursor-pointer shrink-0 ${
                     layer.active

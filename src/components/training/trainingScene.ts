@@ -23,6 +23,7 @@ import { isCenterFrame, type Handling } from "./centerDemo.ts";
 import { loadFleet } from "./trainingFleet.ts";
 import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
 import { fleetMarkers } from "./fleetMarkers.ts";
+import { recentPath, trailTicks } from "./planCamera.ts";
 import {
   bindCamera,
   cameraClearance,
@@ -33,12 +34,10 @@ import {
 } from "./tracking.ts";
 
 type Layout = Pick<TrainingFrame, "kind" | "free">;
-type Warehouse = Layout & {
-  roof: THREE.Group;
-  concrete: THREE.MeshStandardMaterial;
-  group: THREE.Group;
-  shot: ReturnType<typeof rackCamera>;
-};
+type Warehouse = Layout &
+  ReturnType<typeof createTrainingWarehouse> & {
+    shot: ReturnType<typeof rackCamera>;
+  };
 
 function sameCells(a: TrainingFrame["free"], b: TrainingFrame["free"]) {
   if (a === b) return true;
@@ -61,13 +60,14 @@ function trackingCamera(
   target: THREE.Vector3,
   warehouse: Warehouse | undefined,
   low: boolean,
+  center: boolean,
   unit?: Handling,
 ) {
   if (warehouse?.kind === "preview" || low) {
     const shot = unit
       ? centerCamera(target.x, target.z, unit, low)
       : warehouse?.kind === "preview"
-        ? previewCamera(target.x, target.z, low)
+        ? previewCamera(target.x, target.z, low, center)
         : floorShot;
     target.y = shot.target;
     camera.position.set(shot.dx, shot.dy, shot.dz);
@@ -190,7 +190,7 @@ export async function openTrainingScene(
     controls.maxDistance = 280;
     const tiles = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.978, 0.12, 0.978),
-      new THREE.MeshStandardMaterial({ color: 0xbdbbb5, roughness: 0.64 }),
+      new THREE.MeshStandardMaterial({ color: 0xbac5d1, roughness: 0.64 }),
       maxTrainingCells,
     );
     tiles.count = 0;
@@ -204,7 +204,18 @@ export async function openTrainingScene(
     const selected = trackingRing();
     const goal = ring(0xe9b936, 0.38);
     const cargo = createCargo();
-    mobile.add(goal, selected, cargo.group);
+    // The recording includes both endpoints and the current interpolated pose.
+    const positions = new THREE.BufferAttribute(
+      new Float32Array((trailTicks + 2) * 3),
+      3,
+    );
+    positions.setUsage(THREE.DynamicDrawUsage);
+    const trail = new THREE.Line(
+      new THREE.BufferGeometry().setAttribute("position", positions),
+      new THREE.LineBasicMaterial({ color: 0x0071e3, toneMapped: false }),
+    );
+    trail.frustumCulled = false;
+    mobile.add(goal, selected, cargo.group, trail);
     const prepareOverview = overviewCache(
       scene,
       camera,
@@ -222,10 +233,11 @@ export async function openTrainingScene(
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    scene.background = new THREE.Color(0xc3c0b8);
+    const backdrop = new THREE.Color();
+    scene.background = backdrop;
     scene.environment = assets.environment;
-    scene.environmentIntensity = 0.48;
-    const sun = new THREE.DirectionalLight(0xffefd5, 2.1);
+    const sun = new THREE.DirectionalLight(0xf4f8ff, 2.1);
+    const sky = new THREE.HemisphereLight(0xe2eeff, 0x79889f, 0.9);
     sun.position.set(-27, 65, 23);
     sun.castShadow = true;
     sun.shadow.autoUpdate = false;
@@ -233,15 +245,12 @@ export async function openTrainingScene(
     sun.shadow.bias = -0.00008;
     sun.shadow.normalBias = 0.009;
     sun.shadow.radius = 2;
-    scene.add(
-      sun,
-      sun.target,
-      new THREE.HemisphereLight(0xfffefa, 0x938d80, 0.84),
-    );
+    scene.add(sun, sun.target, sky);
     signal.addEventListener("abort", () => sun.shadow.dispose(), {
       once: true,
     });
-    const mist = new THREE.Fog(0xd5d0c4, 27, 95);
+    const mist = new THREE.Fog(0xd6e1ed, 27, 95);
+    let night: boolean | undefined;
     const adapt = adaptiveQuality();
     let profile: Profile = "balanced";
     sun.shadow.mapSize.setScalar(profiles[profile].shadow);
@@ -270,6 +279,7 @@ export async function openTrainingScene(
         target,
         tiles.visible ? undefined : warehouse,
         low,
+        center,
         tracked,
       );
     }
@@ -290,7 +300,7 @@ export async function openTrainingScene(
             (2 * Math.tan(THREE.MathUtils.degToRad(17))) +
           d * 0.27 +
           0.35;
-        // Leave the near charging lane above the minimap and focus card.
+        // Leave the near conveyor line above the minimap and focus card.
         controls.target.set(0, center ? 1.6 : 0, center ? 3 : 0);
         camera.position
           .set(
@@ -309,6 +319,17 @@ export async function openTrainingScene(
       fitCamera();
       requestDraw();
     }
+    function zoom(factor: number) {
+      autoTrack = false;
+      transition = undefined;
+      camera.position
+        .sub(controls.target)
+        .multiplyScalar(1 / factor)
+        .add(controls.target);
+      updateCamera();
+      requestDraw();
+    }
+    let overlay = false;
     let viewportWidth = 1,
       viewportHeight = 1;
     let overviewAspect = 1;
@@ -331,7 +352,7 @@ export async function openTrainingScene(
       updateResolution();
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      overviewAspect = (w - 2 * overviewInset(canvas)) / h;
+      overviewAspect = (w - 2 * (overlay ? overviewInset(canvas) : 0)) / h;
       camera.updateProjectionMatrix();
       if (autoTrack) fit();
       else requestDraw();
@@ -409,6 +430,11 @@ export async function openTrainingScene(
       follow: boolean,
       options: CameraOptions,
     ) {
+      const reserve = !!options.plan?.overlay && !options.clean;
+      if (overlay !== reserve) {
+        overlay = reserve;
+        resize();
+      }
       const next = adapt(
         options.quality,
         performance.now(),
@@ -429,7 +455,21 @@ export async function openTrainingScene(
       }
       const centerView = isCenterFrame(frame) ? frame : undefined;
       tracked = centerView?.handling[slot];
+      const dark = options.plan?.dark ?? false;
+      const relight = night !== dark;
+      const priorWarehouse = warehouse;
       setLayout(frame);
+      if (relight || priorWarehouse !== warehouse) {
+        night = dark;
+        backdrop.setHex(dark ? 0x252c38 : 0xd1dbe6);
+        mist.color.setHex(dark ? 0x34465f : 0xd6e1ed);
+        scene.environmentIntensity = dark ? 0.24 : 0.44;
+        sun.intensity = dark ? 1.2 : 2.1;
+        sky.intensity = dark ? 0.58 : 0.9;
+        tiles.material.color.setHex(dark ? 0x556781 : 0xbac5d1);
+        warehouse?.concrete.color.setHex(dark ? 0x9cabbc : 0xffffff);
+        warehouse?.yard.color.setHex(dark ? 0x738da6 : 0xa3c1e2);
+      }
       if (warehouse)
         warehouse.concrete.aoMapIntensity =
           profile === "high" ? 1.25 : profile === "balanced" ? 0.7 : 0;
@@ -476,13 +516,30 @@ export async function openTrainingScene(
         pos = scenePosition(map, r);
       selected.position.set(pos.x, 0.035, pos.z);
       selected.rotation.y = r.yawRadians ?? labYaw(r.heading);
-      selected.visible = goal.visible = !options.clean;
+      selected.visible = !options.clean;
+      goal.visible = !options.clean && options.plan?.goals !== false;
+      trail.visible = !options.clean && !!options.plan?.trails;
+      if (trail.visible) {
+        const points = recentPath(
+          frame,
+          slot,
+          options.plan?.clip,
+          options.plan?.motion,
+        );
+        points.forEach((point, i) => {
+          const p = scenePosition(map, point);
+          positions.setXYZ(i, p.x, 0.055, p.z);
+        });
+        positions.needsUpdate = true;
+        trail.geometry.setDrawRange(0, points.length);
+      }
       selected.material.color.setHex(r.held ? 0xcc4037 : 0xe9b936);
+      const first = previous === -1;
       const switched = previous !== slot || low !== options.low;
       low = options.low;
       previous = slot;
       if (following !== follow || (follow && switched)) {
-        if (!reduced.matches && !tiles.visible) {
+        if (!first && !reduced.matches && !tiles.visible) {
           origin.copy(camera.position);
           originalFov = camera.fov;
           focus.copy(controls.target);
@@ -585,7 +642,9 @@ export async function openTrainingScene(
       // Loading and charging hold the follow camera still. The cache
       // checks the complete camera matrices before reusing colour and depth.
       prepareOverview(
-        (!follow || center) &&
+        !relight &&
+          priorWarehouse === warehouse &&
+          (!follow || center) &&
           transition === undefined &&
           !tiles.visible &&
           !sun.shadow.needsUpdate &&
@@ -597,6 +656,7 @@ export async function openTrainingScene(
     return {
       backend: webGPU ? "WebGPU" : "WebGL 2",
       fit,
+      zoom,
       draw,
     };
   }

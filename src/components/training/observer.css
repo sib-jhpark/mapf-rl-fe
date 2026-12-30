@@ -1,10 +1,8 @@
-/* Keep the global stable gutter on the other operator pages. */
+/* Lock the page, leaving the map and sidebar in charge of their own gestures. */
 html:has(.amr-hud) {
   scrollbar-gutter: auto;
-  scrollbar-width: none;
-}
-html:has(.amr-hud)::-webkit-scrollbar {
-  width: 0;
+  overscroll-behavior: none;
+  overflow: hidden;
 }
 /* Leave room for the page picker between the brand and utility buttons.
    Keep the app icon at phone widths. Other pages retain the full header. */
@@ -13,36 +11,30 @@ html:has(.amr-hud)::-webkit-scrollbar {
     display: none;
   }
 }
-/* Leave room for the global connection warning, including wrapped lines. */
-#root:has(> [role="alert"] + div .amr-hud) {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+/* The connection warning takes its natural height above the app. */
+#root:has(.amr-hud) {
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
+  overflow: clip;
 }
-#root > [role="alert"] + div:has(.amr-hud) {
-  container-type: size;
-  --monitor-height: 100cqh;
+#root > div:has(.amr-hud) {
+  flex: 1;
+  min-height: 0;
+}
+.oh-overlay {
+  --pad: clamp(12px, 1.5vw, 26px);
+  --mini: clamp(176px, 16cqw, 280px);
+  color: var(--paper);
 }
 .amr-hud {
-  --ink: #242422;
-  --glass: rgb(36 36 34 / 92%);
-  --line: rgb(246 245 241 / 17%);
-  --muted: #d4d3cb;
-  --paper: #f6f5f1;
-  --gold: #e9b936;
-  --pad: clamp(12px, 1.5vw, 26px);
-  --mini: clamp(176px, 16vw, 280px);
-  height: max(240px, calc(var(--monitor-height, 100dvh) - 4rem));
-  margin-inline: -1.5rem;
+  height: 100%;
   display: flex;
   flex-direction: column;
   isolation: isolate;
   overflow: hidden;
   background: var(--ink);
   color: var(--paper);
-  font-size: 14px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
   outline: none;
 }
 .amr-hud[data-expanded="true"] {
@@ -82,7 +74,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
   padding: 0 10px;
   min-height: 34px;
   border-radius: 7px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 .amr-hud :is(button, select, input):focus-visible {
@@ -98,26 +90,21 @@ html:has(.amr-hud)::-webkit-scrollbar {
   color: var(--ink);
 }
 .amr-hud button[aria-pressed="true"]:hover {
-  background: #ebe8dc;
+  background: var(--selected);
 }
 .amr-hud button:disabled {
   opacity: 0.53;
 }
 .amr-hud select {
-  background: #42423e;
+  background: var(--soft);
   color: var(--paper);
   border-radius: 6px;
   padding: 6px;
 }
-.oh-top,
 .oh-bar {
   padding: 8px var(--pad);
   gap: 16px;
   flex: none;
-}
-.oh-top {
-  justify-content: space-between;
-  border-bottom: 1px solid #ffffff22;
 }
 .oh-switch,
 .oh-sources,
@@ -129,7 +116,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
 }
 .oh-switch,
 .oh-sources {
-  background: #14141188;
+  background: var(--soft);
   padding: 2px;
   border-radius: 9px;
 }
@@ -168,20 +155,29 @@ html:has(.amr-hud)::-webkit-scrollbar {
   overflow: hidden;
 }
 .amr-pins {
+  --pin-surface: rgb(36 49 64 / 88%);
   pointer-events: none;
   contain: layout paint;
 }
+.dark .amr-pins {
+  --pin-surface: rgb(20 31 46 / 94%);
+}
 .amr-pin {
+  --pin-fill: var(--pin-surface);
   position: absolute;
   left: 0;
   top: 0;
   width: 25px;
   text-align: center;
-  color: var(--paper);
-  background: var(--glass);
+  color: #f8fafc;
+  background: var(--pin-fill);
   border-radius: 4px;
-  font: bold 11px/18px monospace;
-  box-shadow: 0 1px 3px #0005;
+  font-weight: 600;
+  line-height: 18px;
+  font-size: 11px;
+  box-shadow:
+    inset 0 0 0 1px #ffffff24,
+    0 1px 3px #0f172a40;
 }
 .amr-pin::after {
   content: "";
@@ -189,23 +185,17 @@ html:has(.amr-hud)::-webkit-scrollbar {
   bottom: -4px;
   left: 9px;
   border: 4px solid transparent;
-  border-top-color: var(--ink);
+  border-top-color: var(--pin-fill);
   border-bottom: 0;
 }
 .amr-pin.is-selected {
-  background: var(--gold);
+  --pin-fill: var(--gold);
   color: var(--ink);
 }
 .amr-pin.is-held {
-  background: #cc4037;
+  --pin-fill: #cc4037;
   color: white;
   font-size: 10px;
-}
-.amr-pin.is-selected::after {
-  border-top-color: var(--gold);
-}
-.amr-pin.is-held::after {
-  border-top-color: #cc4037;
 }
 .oh-summary,
 .oh-time,
@@ -218,8 +208,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
   border: 1px solid var(--line);
   border-radius: 11px;
   box-shadow:
-    0 2px 5px #1515101a,
-    0 6px 24px #15151024;
+    var(--shadow),
+    0 3px 12px rgb(0 0 0 / 8%);
 }
 .oh-summary,
 .oh-time {
@@ -242,16 +232,16 @@ html:has(.amr-hud)::-webkit-scrollbar {
   text-overflow: ellipsis;
 }
 .oh-summary span + span {
-  border-left: 1px solid #ffffff44;
+  border-left: 1px solid var(--line);
   padding-left: 14px;
 }
 .oh-summary b,
 .oh-time b {
   color: var(--paper);
-  font-size: 17px;
+  font-size: 12px;
 }
 .oh-summary span:last-of-type svg {
-  color: #8ad7a7;
+  color: var(--green);
 }
 .oh-time {
   color: var(--muted);
@@ -275,7 +265,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
   position: absolute;
   top: 0;
   left: 0;
-  background: var(--ink);
+  background: var(--card);
+  color: var(--paper);
   padding: 2px 5px;
   border-radius: 7px;
   pointer-events: none;
@@ -293,8 +284,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
   gap: 3px;
 }
 .oh-subject strong {
-  color: #ffcf54;
-  font-size: 16px;
+  color: var(--gold);
+  font-size: 12px;
 }
 .oh-subject button {
   padding: 0 4px;
@@ -304,10 +295,10 @@ html:has(.amr-hud)::-webkit-scrollbar {
   margin-left: 5px;
 }
 .oh-facts {
-  font-size: 0.92em;
+  font-size: 11px;
   margin-left: 10px;
   gap: 14px;
-  color: #e4e3de;
+  color: var(--paper);
 }
 .oh-facts span {
   white-space: nowrap;
@@ -315,7 +306,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
 .oh-battery[data-charging="true"],
 .oh-load[data-phase="charge"],
 .oh-summary .oh-charge svg {
-  color: #91edbc;
+  color: var(--green);
 }
 .oh-list .oh-row[aria-pressed="true"] .oh-load {
   color: inherit;
@@ -330,21 +321,15 @@ html:has(.amr-hud)::-webkit-scrollbar {
   justify-content: flex-start;
   gap: 10px;
 }
-.oh-camera button[aria-pressed="true"] {
-  background: #ffffff17;
-  color: #ffd566;
-}
-.oh-camera button[aria-pressed="true"]:hover {
-  background: #ffffff28;
-}
 .oh-fallback {
   justify-content: center;
   padding: 3px 6px;
-  background: #39352b;
-  font-size: 0.92em;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 11px;
 }
 .oh-fallback button {
-  background: #ffffff16;
+  background: var(--soft);
   min-height: 28px;
 }
 .oh-panel {
@@ -354,9 +339,9 @@ html:has(.amr-hud)::-webkit-scrollbar {
   width: min(312px, 92%);
   display: flex;
   flex-direction: column;
-  background: #242422fa;
+  background: var(--card);
   border-radius: 0;
-  font-size: 13px;
+  font-size: 12px;
   animation: slide-panel 0.2s ease-out;
 }
 @keyframes slide-panel {
@@ -367,8 +352,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
 .oh-heading {
   justify-content: space-between;
   padding: 10px 14px;
-  border-bottom: 1px solid #fff2;
-  font-size: 15px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
 }
 .oh-options,
 .oh-roster {
@@ -386,7 +371,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
 .oh-options label,
 .oh-options button {
   justify-content: space-between;
-  background: #ffffff0d;
+  background: var(--soft);
   padding: 10px;
   border-radius: 6px;
 }
@@ -403,7 +388,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
   min-width: 86px;
   padding: 6px 9px;
   color: var(--muted);
-  background: #ffffff12;
+  background: var(--soft);
   border-radius: 7px;
 }
 .oh-find input {
@@ -414,7 +399,7 @@ html:has(.amr-hud)::-webkit-scrollbar {
 }
 .oh-find button {
   font-size: 12px;
-  background: #ffffff12;
+  background: var(--soft);
 }
 .oh-find button[aria-pressed="true"] {
   background: #ffd0c6;
@@ -450,14 +435,14 @@ html:has(.amr-hud)::-webkit-scrollbar {
   grid-template-columns: 52px 1fr 36px;
 }
 .oh-legend {
-  color: #d3d0c6;
+  color: var(--muted);
 }
 .oh-legend :first-child,
 .oh-legend span {
   text-align: left;
 }
 .oh-list .oh-row {
-  border-bottom: 1px solid #fff1;
+  border-bottom: 1px solid var(--line);
   min-height: 41px;
 }
 .oh-bar {
@@ -472,13 +457,13 @@ html:has(.amr-hud)::-webkit-scrollbar {
   border-radius: 50%;
 }
 .oh-bar .oh-play:enabled:hover {
-  background: #f5ce63;
+  background: var(--gold);
 }
 .oh-bar select.oh-speed {
   padding: 4px;
-  font-size: 0.9em;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  background: #3b3b38;
+  background: var(--soft);
 }
 .oh-elapsed {
   min-width: 7.1em;
@@ -489,8 +474,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
 }
 .oh-details {
   margin-left: auto;
-  background: #ffffff12;
-  font-size: 0.92em;
+  background: var(--soft);
+  font-size: 11px;
 }
 .oh-gpu,
 .oh-meter {
@@ -534,7 +519,11 @@ html:has(.amr-hud)::-webkit-scrollbar {
   right: 6px;
   background: var(--glass);
   border-radius: 10px;
+  border: 1px solid var(--line);
   padding: 3px 8px;
+  max-width: calc(100% - 12px);
+  gap: 5px;
+  color: var(--muted);
 }
 .amr-hud[data-clean="true"] {
   position: relative;
@@ -546,22 +535,27 @@ html:has(.amr-hud)::-webkit-scrollbar {
   display: none;
 }
 @media (max-width: 900px) {
-  .amr-hud {
-    --pad: 10px;
-    font-size: 12px;
-  }
-  .oh-top,
   .oh-bar {
     gap: 6px;
   }
   .amr-hud button {
     padding-inline: 7px;
   }
-  .oh-time span,
   .oh-details span,
-  .oh-camera span,
   .oh-gpu {
     display: none;
+  }
+}
+@container (max-width: 900px) {
+  .oh-overlay {
+    --pad: 10px;
+  }
+  .oh-time span,
+  .oh-camera span {
+    display: none;
+  }
+  .oh-overlay button {
+    padding-inline: 7px;
   }
   .oh-summary {
     max-width: calc(100% - 125px);
@@ -576,30 +570,13 @@ html:has(.amr-hud)::-webkit-scrollbar {
   }
 }
 @media (max-width: 760px) {
-  .oh-top {
-    flex-wrap: wrap;
-    gap: 4px;
+  .oh-meter {
+    font-size: 11px;
+    white-space: normal;
   }
-  .oh-sources {
-    width: 100%;
-  }
-  .oh-sources button {
-    flex: 1;
-  }
-  .oh-generation {
-    max-width: 26%;
-  }
-  .oh-actions,
-  .oh-training {
-    gap: 2px;
-  }
-  .oh-training button {
-    padding-inline: 5px;
-  }
-  .oh-switch button {
-    padding-inline: 6px;
-  }
-  .oh-facts span:last-child,
+}
+@container (max-width: 760px) {
+  .oh-overlay .oh-facts span:last-child,
   .oh-summary .oh-scene {
     display: none;
   }
@@ -616,26 +593,23 @@ html:has(.amr-hud)::-webkit-scrollbar {
     margin: 0;
     gap: 8px;
   }
-  .oh-meter {
-    font-size: 11px;
-    white-space: normal;
-  }
 }
 @media (max-width: 639px) {
-  .amr-hud {
-    height: max(360px, calc(var(--monitor-height, 100dvh) - 3.5rem));
-    margin-inline: -1rem;
-    --mini: clamp(100px, 34vw, 155px);
-    --pad: 8px;
-    font-size: 11px;
+  .oh-elapsed {
+    min-width: 0;
   }
-  .oh-top {
+  .oh-bar progress {
+    display: none;
+  }
+  .oh-bar {
     padding-block: 4px;
   }
-  .oh-training {
-    flex-wrap: wrap;
-    flex: 1;
-    min-width: 85px;
+}
+@container (max-width: 639px) {
+  .oh-overlay {
+    --mini: clamp(94px, 34cqw, 148px);
+    --pad: 8px;
+    font-size: 11px;
   }
   .oh-summary,
   .oh-time {
@@ -650,15 +624,11 @@ html:has(.amr-hud)::-webkit-scrollbar {
   .oh-summary span {
     gap: 3px;
   }
-  .oh-summary b,
-  .oh-time b {
-    font-size: 12px;
-  }
   .oh-summary > span > svg {
     display: none;
   }
   .oh-camera {
-    bottom: 98px;
+    bottom: 102px;
     padding: 3px;
     display: flex;
   }
@@ -671,9 +641,6 @@ html:has(.amr-hud)::-webkit-scrollbar {
     right: 8px;
     min-height: 64px;
   }
-  .oh-subject strong {
-    font-size: 13px;
-  }
   .oh-subject button {
     padding: 0 2px;
     min-height: 26px;
@@ -681,17 +648,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
   .oh-subject b {
     font-size: 10px;
   }
-  .oh-elapsed {
-    min-width: 0;
-  }
-  .oh-bar progress {
-    display: none;
-  }
-  .oh-bar {
-    padding-block: 4px;
-  }
 }
-@media (max-width: 429px) {
+@container (max-width: 429px) {
   .oh-summary {
     max-width: calc(100% - 95px);
     flex-wrap: wrap;
@@ -699,13 +657,10 @@ html:has(.amr-hud)::-webkit-scrollbar {
     padding-block: 3px;
   }
 }
-@media (max-width: 379px) {
+@container (max-width: 379px) {
   .oh-summary .oh-danger {
     font-size: 10px;
     min-height: 26px;
-  }
-  .oh-sources button {
-    padding-inline: 4px;
   }
 }
 @container (max-width: 460px) {
@@ -723,8 +678,8 @@ html:has(.amr-hud)::-webkit-scrollbar {
     display: none;
   }
 }
-@media (max-height: 560px) and (min-width: 540px) {
-  .amr-hud {
+@container (max-height: 290px) and (min-width: 540px) {
+  .oh-overlay {
     --mini: 114px;
     --pad: 6px;
     font-size: 11px;
@@ -747,40 +702,13 @@ html:has(.amr-hud)::-webkit-scrollbar {
     flex-wrap: wrap;
     gap: 3px;
   }
-  .oh-top,
-  .oh-bar {
-    padding-block: 2px;
-  }
   .oh-radar {
     padding: 3px;
   }
 }
-@media (max-height: 560px) and (min-width: 540px) and (max-width: 760px) {
-  .amr-hud:not([data-expanded="true"]) {
-    height: max(230px, calc(var(--monitor-height, 100dvh) - 4rem));
-  }
-  .oh-top {
-    flex-wrap: nowrap;
-  }
-  .oh-training {
-    min-width: 0;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .oh-actions button,
-  .oh-sources button {
-    padding-inline: 4px;
-  }
-  .oh-sources {
-    width: auto;
-  }
-  .oh-generation {
-    max-width: 68px;
-  }
-}
-@media (max-height: 560px) and (min-width: 540px) and (max-width: 639px) {
-  .amr-hud:not([data-expanded="true"]) {
-    height: max(230px, calc(var(--monitor-height, 100dvh) - 3.5rem));
+@media (max-height: 560px) and (min-width: 540px) {
+  .oh-bar {
+    padding-block: 2px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -790,7 +718,10 @@ html:has(.amr-hud)::-webkit-scrollbar {
 }
 /* Free the center of a short landscape view for the two outer aisles. */
 @container (min-width: 540px) and (min-height: 172px) and (max-height: 290px) {
-  .amr-hud[data-clean="false"] .amr-viewport {
+  .oh-time {
+    min-height: 30px;
+  }
+  .amr-hud[data-overlay="true"] .amr-viewport {
     --overview-inset: 155px;
   }
   .oh-summary {
@@ -803,9 +734,6 @@ html:has(.amr-hud)::-webkit-scrollbar {
   .oh-summary span svg,
   .oh-facts span:last-child {
     display: none;
-  }
-  .oh-summary b {
-    font-size: 12px;
   }
   .oh-summary span + span {
     padding: 0;

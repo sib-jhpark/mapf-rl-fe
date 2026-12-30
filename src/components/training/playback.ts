@@ -1,3 +1,4 @@
+import type { PlanOptions } from "./planCamera.ts";
 import type { Quality } from "./quality.ts";
 import { centerChapter, centerFrame, isCenter } from "./centerDemo.ts";
 import type {
@@ -15,6 +16,7 @@ export type CameraOptions = {
   cap: number;
   moving: boolean;
   stopped?: boolean;
+  plan?: PlanOptions;
 };
 export type Display = {
   backend: string;
@@ -25,6 +27,7 @@ export type Display = {
     camera: CameraOptions,
   ) => void;
   fit: () => void;
+  zoom?: (factor: number) => void;
 };
 
 // Read once on resize. The landscape CSS owns the space reserved for its

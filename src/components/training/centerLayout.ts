@@ -1,26 +1,39 @@
 import { previewGeometry } from "./previewLanes.ts";
 
-// Metres in the same north-up frame as the recording. Each corner has one
-// conveyor shuttle and two high-bay aisles sharing a pair of transfer tables.
+// All coordinates are cell centres in metres, with north at the top.
 export type Cell = [x: number, y: number];
 export const centerName = "distribution-center";
-export const centerWidth = 56,
-  centerDepth = 34;
+export const centerWidth = 60,
+  centerDepth = 38;
+// Separate the two pairs of recorded circuits to make room for the service aisle.
 export const coreX = (centerWidth - 26) / 2,
-  coreY = (centerDepth - 14) / 2;
+  coreY = 10,
+  serviceGap = centerDepth - 2 * coreY - 14;
+export const recordedY = (y: number) => y + coreY + (y >= 7 ? serviceGap : 0);
 export const rollerHeight = 0.78;
 export const innerMastBase = (height: number) =>
   0.46 + (height - rollerHeight) * 0.71;
 export const mastTop = (height: number) => innerMastBase(height) + 2.273;
 export const shelfHeight = (level: number) => rollerHeight + (level - 1) * 1.12;
 export const highBayHeight = 7.2;
-export const beltStart = 12,
-  beltEnd = 26;
-export const inbound = 2,
-  outbound = 6;
 export const rackColumns = [2, 3, 7, 8, 12, 13];
-export const aisleX = [4, 9];
-export const centerZones = [6, 137, 396, 713].map((offset, index) => {
+
+// Each line crosses a perimeter door, turns at a right-angle transfer and
+// ends opposite the roller deck. The table is shared with a high-bay aisle.
+export const outside = -8,
+  tableY = 6;
+export const lines = [
+  { aisle: 4, row: 1, door: 18 },
+  { aisle: 9, row: 4, door: 25 },
+].map(({ aisle, row, door }) => ({
+  aisle,
+  row,
+  door,
+  table: aisle + 1,
+  shuttle: aisle + 2,
+  tip: aisle + 3,
+}));
+export const centerZones = [6, 463, 6, 463].map((offset, index) => {
   const sx = index % 2 === 0 ? 1 : -1;
   const sy = index < 2 ? 1 : -1;
   return {
@@ -28,6 +41,7 @@ export const centerZones = [6, 137, 396, 713].map((offset, index) => {
     offset,
     sx,
     sy,
+    incoming: sy > 0,
     id: ["SW", "SE", "NW", "NE"][index],
     cell(x: number, y: number): Cell {
       return [
@@ -35,10 +49,8 @@ export const centerZones = [6, 137, 396, 713].map((offset, index) => {
         sy > 0 ? y : centerDepth - 1 - y,
       ];
     },
-    // One reserved position per aisle. The two stackers replenish each
-    // other's pick faces, with different rack levels in adjacent zones.
-    bays: aisleX.map((x, i) => ({
-      x: x - 1,
+    bays: lines.map(({ aisle }, i) => ({
+      x: aisle - 1,
       y: 14 - i,
       level: 6 - ((index + i) % 3),
     })),
@@ -49,16 +61,50 @@ export const centerZones = [6, 137, 396, 713].map((offset, index) => {
 export type CenterZone = (typeof centerZones)[number];
 export const centerCount = 24 + 3 * centerZones.length;
 
+export const chargerLabel = { low: "L", roller: "CV", stacker: "HB" };
+type ChargerModel = keyof typeof chargerLabel;
+export const chargers = [1, -1].flatMap((sy) => {
+  const y = sy > 0 ? 16 : centerDepth - 1 - 16;
+  function contact(model: ChargerModel, x: number, n: number) {
+    return {
+      id: chargerLabel[model] + n,
+      model,
+      x,
+      y,
+      dockY: y + (model === "low" ? -sy : sy),
+    };
+  }
+  // The low-lift pads face the four loop corners. The other contacts
+  // face the shared service aisle, with one roller dock on each side.
+  const first = sy > 0 ? 1 : 3;
+  return [
+    contact("stacker", 25, first),
+    contact("low", 28, first),
+    contact("roller", sy > 0 ? 29 : 30, sy > 0 ? 1 : 2),
+    contact("low", 31, first + 1),
+    contact("stacker", 34, first + 1),
+  ];
+});
+export const chargerCounts = (["low", "roller", "stacker"] as const).map(
+  (model) => ({
+    model,
+    count: chargers.filter((c) => c.model === model).length,
+  }),
+);
+
 export function equipmentAt(x: number, y: number) {
-  // Fold the four mirrored quadrants onto the south-west footprint.
+  if (chargers.some((c) => c.x === x && c.y === y)) return "charger";
   x = Math.min(x, centerWidth - 1 - x);
   y = Math.min(y, centerDepth - 1 - y);
   if (y >= 8 && y <= 15 && rackColumns.includes(x)) return "bay";
-  if (y === inbound || y === outbound) {
-    if (x >= beltStart && x <= beltEnd) return "belt";
-    if (x === 5) return "table";
+  for (const line of lines) {
+    if (x === line.table && y === tableY) return "table";
+    if (
+      (x === line.door && y >= outside && y <= line.row) ||
+      (y === line.row && x >= line.tip && x <= line.door)
+    )
+      return "belt";
   }
-  if (y === 4 && (x === 3 || x === 12)) return "charger";
 }
 
 export function centerFloor(free: Cell[]): Cell[] {
@@ -72,9 +118,16 @@ export function centerFloor(free: Cell[]): Cell[] {
   const floor: Cell[] = [];
   for (let x = 0; x < centerWidth; x++) {
     for (let y = 0; y < centerDepth; y++) {
-      const u = x - coreX,
-        v = y - coreY;
-      if (u >= 0 && u < 26 && v >= 0 && v < 14 && !core.has(u + 26 * v))
+      const u = x - coreX;
+      const v = y - coreY - (y >= centerDepth / 2 ? serviceGap : 0);
+      if (
+        u >= 0 &&
+        u < 26 &&
+        v >= 0 &&
+        v < 14 &&
+        y === recordedY(v) &&
+        !core.has(u + 26 * v)
+      )
         continue;
       if (!equipmentAt(x, y)) floor.push([x, y]);
     }

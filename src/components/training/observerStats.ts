@@ -2,6 +2,7 @@ import type {
   TrainingFrame,
   Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
+import { chargers } from "./centerLayout.ts";
 import { labYaw } from "./geometry.ts";
 import {
   centerDeliveries,
@@ -15,6 +16,7 @@ export interface ObserverRow {
   jobs: number;
   kind: 0 | 1 | 2 | 3 | 4;
   equipment?: Handling;
+  charger?: string;
   phase:
     | "empty"
     | "engage"
@@ -103,13 +105,19 @@ export function observerStats(
     rows[slot].kind = 4;
     rows[slot].phase = pick ? "pick" : "place";
   }
+  const center = isCenterFrame(frame) ? frame : undefined;
   for (const row of rows) {
-    const unit = isCenterFrame(frame) && frame.handling[row.slot];
+    const unit = center?.handling[row.slot];
     if (unit) {
       row.equipment = unit;
       row.phase = unit.phase;
       if (unit.loaded || unit.phase === "pick" || unit.phase === "place")
         row.kind = 4;
+    }
+    const dock = center?.dockSlots.indexOf(row.slot) ?? -1;
+    if (dock >= 0) {
+      row.charger = chargers[dock].id;
+      row.phase = "charge";
     }
     if (frame.robots[row.slot].held) row.phase = "held";
   }

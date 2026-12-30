@@ -5,16 +5,16 @@ import { cartonGeometry, Parts } from "./conveyor.ts";
 import type { Batch } from "./warehouseStage.ts";
 import type { CenterFrame } from "./centerDemo.ts";
 import {
-  beltEnd,
-  beltStart,
+  chargers,
+  lines,
+  outside,
+  tableY,
   centerDepth,
   centerWidth,
   centerZones,
   highBayHeight,
   innerMastBase,
   mastTop,
-  inbound,
-  outbound,
   rackColumns,
   rollerHeight,
   shelfHeight,
@@ -129,132 +129,149 @@ export function centerFixtures(group: THREE.Group, metal: Batch, cases: Batch) {
       }
     }
 
-    for (const v of [inbound, outbound]) {
-      const z = Z(v),
-        accent = v === inbound ? teal : amber;
-      for (const [a, b] of [
-        [5, 5],
-        [beltStart, beltEnd],
-      ]) {
-        const mid = X((a + b) / 2),
-          length = b - a + 1;
-        metal.box(ink, mid, surface - 0.123, z, length, 0.085, 0.707);
-        for (let j = 0; j < length * 10; j++) {
-          shafts.push(
-            new THREE.Matrix4().makeTranslation(
-              X(a - 0.45 + j * 0.1),
-              surface - 0.043,
-              z,
-            ),
-          );
+    const accent = zone.incoming ? amber : teal;
+    function conveyor(a: number, b: number, row: number, vertical = false) {
+      const length = b - a + 1;
+      function beam(
+        color: number,
+        t: number,
+        y: number,
+        offset: number,
+        w: number,
+        h: number,
+        d: number,
+      ) {
+        if (vertical) metal.box(color, X(row) + offset, y, Z(t), d, h, w);
+        else metal.box(color, X(t), y, Z(row) + offset, w, h, d);
+      }
+      const mid = (a + b) / 2;
+      beam(ink, mid, surface - 0.123, 0, length, 0.085, 0.707);
+      for (let j = 0; j < length * 10; j++) {
+        const t = a - 0.45 + j * 0.1;
+        const m = new THREE.Matrix4();
+        if (vertical) m.makeRotationY(Math.PI / 2);
+        shafts.push(
+          m.setPosition(
+            vertical ? X(row) : X(t),
+            surface - 0.043,
+            vertical ? Z(t) : Z(row),
+          ),
+        );
+      }
+      for (const edge of [-1, 1]) {
+        const side = edge * 0.361;
+        beam(iron, mid, surface - 0.098, side, length, 0.167, 0.055);
+        beam(accent, mid, surface + 0.023, side, length, 0.071, 0.047);
+        for (let j = a - 0.35; j <= b + 0.35; j += 2) {
+          beam(ink, j, 0.022, side, 0.175, 0.044, 0.146);
+          beam(iron, j, 0.348, side, 0.081, 0.65, 0.079);
         }
-        for (const edge of [-1, 1]) {
-          const pz = z + edge * 0.361;
-          metal.box(iron, mid, surface - 0.098, pz, length, 0.167, 0.055);
-          metal.box(accent, mid, surface + 0.023, pz, length, 0.071, 0.047);
-          for (let j = a - 0.35; j <= b + 0.35; j += 2) {
-            metal.box(ink, X(j), 0.022, pz, 0.175, 0.044, 0.146);
-            metal.box(iron, X(j), 0.348, pz, 0.081, 0.65, 0.079);
-          }
-          metal.box(iron, X(b + 0.35), 0.325, pz, 0.081, 0.65, 0.079);
-          metal.box(
-            safety,
-            X(a - 0.326),
+        beam(iron, b + 0.35, 0.325, side, 0.081, 0.65, 0.079);
+        beam(safety, a - 0.326, surface - 0.056, side, 0.31, 0.09, 0.065);
+        for (let i = 0; i < 3; i++)
+          beam(
+            ink,
+            a - 0.41 + 0.09 * i,
             surface - 0.056,
-            pz,
-            0.31,
-            0.09,
-            0.065,
+            side,
+            0.044,
+            0.092,
+            0.068,
           );
-          for (let i = 0; i < 3; i++)
-            metal.box(
-              ink,
-              X(a - 0.41 + 0.09 * i),
-              surface - 0.056,
-              pz,
-              0.044,
-              0.092,
-              0.068,
-            );
-        }
       }
-      // The accumulation line passes through an open barcode portal
-      // before disappearing into a covered feed or discharge chute.
-      for (const edge of [-1, 1]) {
-        metal.box(zinc, X(beltEnd), 1.066, z + edge * 0.368, 1, 0.635, 0.05);
-        metal.box(iron, X(13.4), 1.084, z + edge * 0.381, 0.139, 0.81, 0.079);
-        metal.box(zinc, X(16), 0.474, z + edge * 0.426, 0.76, 0.47, 0.242);
-        metal.box(ink, X(16), 0.519, z + edge * 0.555, 0.53, 0.216, 0.026);
-        metal.box(teal, X(16.12), 0.52, z + edge * 0.577, 0.19, 0.105, 0.02);
-      }
-      metal.box(zinc, X(beltEnd), 1.38, z, 1.02, 0.09, 0.845);
-      metal.box(iron, X(beltEnd + 0.48), 1.06, z, 0.07, 0.62, 0.79);
-      metal.box(accent, X(beltEnd - 0.48), 1.326, z, 0.107, 0.118, 0.903);
-      metal.box(safety, X(13.4), 1.51, z, 0.194, 0.11, 0.91);
-      metal.box(ink, X(13.4), 1.4, z, 0.154, 0.11, 0.226);
-      metal.box(0xf44927, X(13.4), 1.338, z, 0.133, 0.015, 0.132);
     }
-
-    for (const u of [3, 12]) {
-      const toward = u === 3 ? 1 : -1,
-        front = X(u + toward * 0.297),
-        z = Z(4);
-      metal.box(ink, X(u), 0.066, z, 0.69, 0.132, 0.734);
-      metal.box(silver, X(u), 0.576, z, 0.57, 1.078, 0.587);
-      metal.box(iron, front, 0.78, z, 0.064, 0.49, 0.53);
-      metal.box(teal, X(u), 1.103, z, 0.608, 0.09, 0.61);
-      metal.box(ink, X(u + toward * 0.424), 0.16, z, 0.32, 0.212, 0.397);
+    for (const { row, table, door, tip } of lines) {
+      conveyor(table, table, tableY);
+      conveyor(tip, door - 1, row);
+      conveyor(outside, row - 1, door, true);
+      // Right-angle ball transfer, with guards only on the outer edges.
+      metal.box(iron, X(door), surface - 0.115, Z(row), 1, 0.19, 1);
+      for (let i = -2; i <= 2; i++)
+        for (let j = -2; j <= 2; j++)
+          metal.box(
+            silver,
+            X(door + i * 0.159),
+            surface - 0.015,
+            Z(row + j * 0.159),
+            0.124,
+            0.03,
+            0.124,
+          );
+      metal.box(accent, X(door + 0.42), surface, Z(row), 0.07, 0.15, 0.91);
+      metal.box(accent, X(door), surface, Z(row + 0.42), 0.91, 0.15, 0.07);
+      // Scanner at the indoor end. The other end continues beyond the wall.
+      const z = Z(row),
+        x = X(tip + 1.4);
       for (const edge of [-1, 1]) {
+        metal.box(iron, x, 1.084, z + edge * 0.381, 0.139, 0.81, 0.079);
+        metal.box(zinc, X(tip + 4), 0.474, z + edge * 0.426, 0.76, 0.47, 0.242);
+        metal.box(ink, X(tip + 4), 0.519, z + edge * 0.555, 0.53, 0.216, 0.026);
+        metal.box(
+          teal,
+          X(tip + 4.12),
+          0.52,
+          z + edge * 0.577,
+          0.19,
+          0.105,
+          0.02,
+        );
+      }
+      metal.box(safety, x, 1.51, z, 0.194, 0.11, 0.91);
+      metal.box(ink, x, 1.4, z, 0.154, 0.11, 0.226);
+      metal.box(0xf44927, x, 1.338, z, 0.133, 0.015, 0.132);
+    }
+  }
+  for (const charger of chargers) {
+    const x = charger.x + 0.5 - centerWidth / 2,
+      z = centerDepth / 2 - charger.y - 0.5;
+    const dir = charger.y - charger.dockY;
+    const accent =
+      charger.model === "low"
+        ? teal
+        : charger.model === "roller"
+          ? blue
+          : amber;
+    metal.box(ink, x, 0.066, z, 0.734, 0.132, 0.69);
+    metal.box(silver, x, 0.576, z, 0.587, 1.078, 0.57);
+    metal.box(iron, x, 0.78, z + dir * 0.297, 0.53, 0.49, 0.064);
+    metal.box(accent, x, 1.103, z, 0.608, 0.09, 0.61);
+    if (charger.model === "low") {
+      metal.box(iron, x, 0.006, z + dir, 0.74, 0.012, 0.74);
+      metal.box(teal, x, 0.014, z + dir, 0.57, 0.005, 0.57);
+    } else {
+      metal.box(ink, x, 0.16, z + dir * 0.424, 0.397, 0.212, 0.32);
+      for (const edge of [-1, 1])
         metal.box(
           0xe5a463,
-          X(u + toward * 0.585),
+          x + edge * 0.11,
           0.165,
-          z + edge * 0.11,
-          0.047,
-          0.125,
+          z + dir * 0.585,
           0.089,
+          0.125,
+          0.047,
         );
-        metal.box(safety, X(u), 0.283, z + edge * 0.419, 0.125, 0.566, 0.125);
-        metal.box(ink, X(u), 0.41, z + edge * 0.419, 0.129, 0.073, 0.129);
-      }
-      for (const edge of [-1, 1]) {
-        const side = z + edge * 0.296;
-        for (let j = 0; j < 5; j++)
-          metal.box(iron, X(u), 0.345 + j * 0.047, side, 0.405, 0.018, 0.009);
-        // Recessed side label with a battery and four charge bars.
-        metal.box(iron, X(u), 0.814, side, 0.41, 0.276, 0.014);
-        metal.box(
-          silver,
-          X(u + 0.157),
-          0.814,
-          side + edge * 0.01,
-          0.036,
-          0.059,
-          0.009,
-        );
-        metal.box(silver, X(u), 0.814, side + edge * 0.01, 0.29, 0.152, 0.009);
-        for (let i = 0; i < 4; i++)
-          metal.box(
-            i === 3 ? iron : teal,
-            X(u - 0.096 + i * 0.064),
-            0.814,
-            side + edge * 0.016,
-            0.048,
-            0.116,
-            0.005,
-          );
-      }
-      metal.box(ink, front, 0.544, z, 0.068, 0.108, 0.52);
-      metal.box(
-        0xcc3c27,
-        X(u + toward * 0.346),
-        0.541,
-        z + 0.164,
-        0.042,
-        0.054,
-        0.054,
-      );
     }
+    for (const edge of [-1, 1]) {
+      metal.box(safety, x + edge * 0.419, 0.283, z, 0.125, 0.566, 0.125);
+      metal.box(ink, x + edge * 0.419, 0.41, z, 0.129, 0.073, 0.129);
+      const side = x + edge * 0.296;
+      for (let j = 0; j < 5; j++)
+        metal.box(iron, side, 0.345 + j * 0.047, z, 0.009, 0.018, 0.405);
+      metal.box(iron, side, 0.814, z, 0.014, 0.276, 0.41);
+      metal.box(silver, side + edge * 0.01, 0.814, z, 0.009, 0.152, 0.29);
+      for (let i = 0; i < 4; i++)
+        metal.box(
+          i === 3 ? iron : accent,
+          side + edge * 0.016,
+          0.814,
+          z - 0.096 + i * 0.064,
+          0.005,
+          0.116,
+          0.048,
+        );
+    }
+    metal.box(ink, x, 0.544, z + dir * 0.297, 0.52, 0.108, 0.068);
+    metal.box(0xcc3c27, x + 0.164, 0.541, z + dir * 0.346, 0.054, 0.054, 0.042);
   }
   const rollers = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.043, 0.043, 0.678, 8, 1, true).rotateX(
@@ -380,8 +397,8 @@ export function centerMachinery() {
   const farCases = batch("Distant cartons", cartonGeometry(false), 40, paper);
   const lamps = batch(
     "Charger contacts",
-    new THREE.BoxGeometry(0.058, 0.127, 0.366),
-    centerZones.length * 2,
+    new THREE.BoxGeometry(0.366, 0.127, 0.058),
+    chargers.length,
     new THREE.MeshBasicMaterial({ toneMapped: false }),
   );
   const light = new THREE.Color();
@@ -431,27 +448,17 @@ export function centerMachinery() {
         }
       }
     });
-    // Two stackers share one charger. Paint each physical contact once,
-    // even when one or both vehicles are outside the camera frustum.
-    for (const zone of centerZones) {
-      for (const roller of [false, true]) {
-        const active = roller
-          ? frame.handling[zone.roller]?.phase === "charge"
-          : zone.stackers.some(
-              (slot) => frame.handling[slot]?.phase === "charge",
-            );
-        const [x, y] = zone.cell(roller ? 11.65 : 3.35, 4);
-        const dock = scenePosition(map, { x, y });
-        lamps.setColorAt(
-          lamps.count,
-          light.setHex(active ? 0x43ff96 : 0x58aecb),
-        );
-        lamps.setMatrixAt(
-          lamps.count++,
-          matrix.makeTranslation(dock.x, 0.8, dock.z),
-        );
-      }
-    }
+    chargers.forEach(({ x, y, dockY }, i) => {
+      const dock = scenePosition(map, { x, y: y + 0.35 * (dockY - y) });
+      lamps.setColorAt(
+        i,
+        light.setHex(frame.dockSlots[i] >= 0 ? 0x43ff96 : 0x58aecb),
+      );
+      lamps.setMatrixAt(
+        lamps.count++,
+        matrix.makeTranslation(dock.x, 0.8, dock.z),
+      );
+    });
     envelope.radius = 0.31;
     for (const parcel of frame.parcels) {
       const { x, z } = scenePosition(map, parcel);

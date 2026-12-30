@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { ChevronDown, Pause, Play } from "lucide-react";
+import { SlidersHorizontal, Pause, Play } from "lucide-react";
 import type {
   TrainingFrame,
   Trajectory,
@@ -87,7 +87,8 @@ type Props = Transport & {
   ko: boolean;
   frame?: TrainingFrame | null;
   clip?: Trajectory;
-  expanded: boolean;
+  trainingOpen: boolean;
+  openTraining: () => void;
   deliveries?: number[];
   backend: string;
 };
@@ -96,7 +97,8 @@ export function TransportBar({
   ko,
   frame,
   clip,
-  expanded,
+  trainingOpen,
+  openTraining,
   deliveries,
   stopped,
   pause,
@@ -186,21 +188,16 @@ export function TransportBar({
         {backend}
         {clip && !stopped && fps > 0 && " · " + fps + " fps"}
       </span>
-      {!expanded && (
-        <button
-          className="oh-details"
-          aria-label={details}
-          title={details}
-          onClick={() => {
-            const title = document.getElementById("training-title");
-            title?.focus({ preventScroll: true });
-            title?.scrollIntoView({ block: "start" });
-          }}
-        >
-          <span>{ko ? "학습 설정" : "Training"}</span>
-          <ChevronDown size={15} />
-        </button>
-      )}
+      <button
+        className="oh-details"
+        aria-label={details}
+        title={details}
+        aria-expanded={trainingOpen}
+        onClick={openTraining}
+      >
+        <SlidersHorizontal size={15} />
+        <span>{ko ? "학습 설정" : "Training"}</span>
+      </button>
     </div>
   );
 }

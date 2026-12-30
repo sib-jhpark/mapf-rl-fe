@@ -1,3 +1,5 @@
+import { MapGuide } from "./MapGuide.tsx";
+import { drawMapNode } from "./drawMapNode.ts";
 import { useCanvasRendering } from "./useCanvasRendering.ts";
 import { resizeCanvas } from "../../utils/performance/canvasScheduler.ts";
 import {
@@ -35,6 +37,7 @@ import {
 import {
   findNearestScreenNode,
   worldToScreen,
+  cellToNodeId,
   cellToWorld,
   worldToCell,
   yawToScreenRotationDegrees,
@@ -123,6 +126,9 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
 
   const widthCells = map?.widthCells || 32;
   const heightCells = map?.heightCells || 20;
+  const hoveredNode = hoverCoord
+    ? topology?.nodeMap.get(cellToNodeId(hoverCoord.cell, widthCells))
+    : undefined;
   const resolution = map?.resolutionMeters || 1.0;
   const origin = useMemo(
     () => map?.origin || { xMeters: 0, yMeters: 0 },
@@ -310,223 +316,12 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
 
     // 4. Specialized Station Nodes (Workstations, Chutes, Chargers, Buffers)
     if (topology) {
-      const cellMin = Math.min(cellW, cellH);
-      const isCompact = cellMin < 22;
-      const pad = Math.max(1, cellMin * 0.08);
-
       for (const node of topology.nodes) {
         if (node.type === "waypoint" || node.type === "pillar") continue;
 
         const x = node.column * cellW;
         const y = (heightCells - 1 - node.row) * cellH;
-        const cx = x + cellW / 2;
-        const cy = y + cellH / 2;
-
-        bgCtx.save();
-
-        if (node.type === "pick") {
-          // Amber / Gold Pick Point directly in front of rack
-          bgCtx.fillStyle = isDark
-            ? "rgba(245, 158, 11, 0.16)"
-            : "rgba(245, 158, 11, 0.12)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(
-            x + pad,
-            y + pad,
-            cellW - pad * 2,
-            cellH - pad * 2,
-            Math.min(6, cellMin * 0.25),
-          );
-          bgCtx.fill();
-          bgCtx.lineWidth = isCompact ? 1.0 : 1.4;
-          bgCtx.strokeStyle = isDark ? "#FBBF24" : "#F59E0B";
-          bgCtx.stroke();
-
-          bgCtx.fillStyle = isDark
-            ? "rgba(245, 158, 11, 0.3)"
-            : "rgba(245, 158, 11, 0.2)";
-          bgCtx.beginPath();
-          bgCtx.arc(cx, cy, cellMin * 0.32, 0, Math.PI * 2);
-          bgCtx.fill();
-
-          bgCtx.fillStyle = isDark ? "#FBBF24" : "#D97706";
-          bgCtx.font = isCompact
-            ? "900 5.5px 'JetBrains Mono', monospace"
-            : "900 7px 'JetBrains Mono', monospace";
-          bgCtx.textAlign = "center";
-          bgCtx.textBaseline = "middle";
-          bgCtx.fillText(isCompact ? "PK" : "PICK", cx, cy + 0.5);
-        } else if (node.type === "place" || node.type === "workstation") {
-          // Cyan Place Station (Straight Feeder)
-          bgCtx.fillStyle = isDark
-            ? "rgba(6, 182, 212, 0.16)"
-            : "rgba(6, 182, 212, 0.12)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(
-            x + pad,
-            y + pad,
-            cellW - pad * 2,
-            cellH - pad * 2,
-            Math.min(6, cellMin * 0.25),
-          );
-          bgCtx.fill();
-          bgCtx.lineWidth = isCompact ? 1.0 : 1.4;
-          bgCtx.strokeStyle = isDark ? "#22D3EE" : "#06B6D4";
-          bgCtx.stroke();
-
-          bgCtx.fillStyle = isDark
-            ? "rgba(6, 182, 212, 0.3)"
-            : "rgba(6, 182, 212, 0.2)";
-          bgCtx.beginPath();
-          bgCtx.arc(cx, cy, cellMin * 0.32, 0, Math.PI * 2);
-          bgCtx.fill();
-
-          bgCtx.fillStyle = isDark ? "#22D3EE" : "#0891B2";
-          bgCtx.font = isCompact
-            ? "900 5.5px 'JetBrains Mono', monospace"
-            : "900 7px 'JetBrains Mono', monospace";
-          bgCtx.textAlign = "center";
-          bgCtx.textBaseline = "middle";
-          bgCtx.fillText(isCompact ? "PL" : "PLACE", cx, cy + 0.5);
-        } else if (node.type === "chute") {
-          // Emerald Chute (Place Station)
-          bgCtx.fillStyle = isDark
-            ? "rgba(16, 185, 129, 0.16)"
-            : "rgba(16, 185, 129, 0.12)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(
-            x + pad,
-            y + pad,
-            cellW - pad * 2,
-            cellH - pad * 2,
-            Math.min(6, cellMin * 0.25),
-          );
-          bgCtx.fill();
-          bgCtx.lineWidth = isCompact ? 1.0 : 1.4;
-          bgCtx.strokeStyle = isDark ? "#34D399" : "#10B981";
-          bgCtx.stroke();
-
-          bgCtx.fillStyle = isDark
-            ? "rgba(16, 185, 129, 0.3)"
-            : "rgba(16, 185, 129, 0.2)";
-          bgCtx.beginPath();
-          bgCtx.arc(cx, cy, cellMin * 0.32, 0, Math.PI * 2);
-          bgCtx.fill();
-
-          bgCtx.fillStyle = isDark ? "#34D399" : "#059669";
-          bgCtx.font = isCompact
-            ? "900 5.5px 'JetBrains Mono', monospace"
-            : "900 6.5px 'JetBrains Mono', monospace";
-          bgCtx.textAlign = "center";
-          bgCtx.textBaseline = "middle";
-          bgCtx.fillText(isCompact ? "CH" : "CHUTE", cx, cy + 0.5);
-        } else if (node.type === "charger") {
-          // Amber Automated Charger Bay
-          bgCtx.fillStyle = isDark
-            ? "rgba(245, 158, 11, 0.16)"
-            : "rgba(245, 158, 11, 0.12)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(
-            x + pad,
-            y + pad,
-            cellW - pad * 2,
-            cellH - pad * 2,
-            Math.min(6, cellMin * 0.25),
-          );
-          bgCtx.fill();
-          bgCtx.lineWidth = isCompact ? 1.0 : 1.4;
-          bgCtx.strokeStyle = isDark ? "#FBBF24" : "#F59E0B";
-          bgCtx.stroke();
-
-          bgCtx.fillStyle = isDark ? "#FBBF24" : "#D97706";
-          bgCtx.font = isCompact
-            ? "bold 7.5px system-ui, sans-serif"
-            : "900 7.5px 'JetBrains Mono', monospace";
-          bgCtx.textAlign = "center";
-          bgCtx.textBaseline = "middle";
-          bgCtx.fillText(isCompact ? "⚡" : "⚡CHG", cx, cy + 0.5);
-        } else if (node.type === "buffer") {
-          // Purple Buffer Staging Area
-          bgCtx.fillStyle = isDark
-            ? "rgba(139, 92, 246, 0.16)"
-            : "rgba(139, 92, 246, 0.12)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(
-            x + pad,
-            y + pad,
-            cellW - pad * 2,
-            cellH - pad * 2,
-            Math.min(6, cellMin * 0.25),
-          );
-          bgCtx.fill();
-          bgCtx.lineWidth = isCompact ? 0.9 : 1.2;
-          bgCtx.strokeStyle = isDark ? "#A78BFA" : "#8B5CF6";
-          bgCtx.setLineDash([3, 2]);
-          bgCtx.stroke();
-          bgCtx.setLineDash([]);
-
-          bgCtx.fillStyle = isDark ? "#A78BFA" : "#7C3AED";
-          bgCtx.font = isCompact
-            ? "bold 6.5px system-ui, sans-serif"
-            : "bold 9px system-ui, -apple-system, sans-serif";
-          bgCtx.textAlign = "center";
-          bgCtx.textBaseline = "middle";
-          bgCtx.fillText("P", cx, cy + 0.5);
-        } else if (node.type === "rack") {
-          // Indigo 3D Tiered Storage Rack Pod
-          const rw = cellW - pad * 2;
-          const rh = cellH - pad * 2;
-          const rx = x + pad;
-          const ry = y + pad;
-
-          // Outer Pod Enclosure Base
-          bgCtx.fillStyle = isDark
-            ? "rgba(99, 102, 241, 0.18)"
-            : "rgba(99, 102, 241, 0.10)";
-          bgCtx.beginPath();
-          bgCtx.roundRect(rx, ry, rw, rh, Math.min(4, cellMin * 0.2));
-          bgCtx.fill();
-
-          // Metallic Outer Frame Outline
-          bgCtx.lineWidth = isCompact ? 0.9 : 1.2;
-          bgCtx.strokeStyle = isDark ? "#818CF8" : "#6366F1";
-          bgCtx.stroke();
-
-          // Tiered Shelf Dividers
-          const tierH = rh / 3;
-          bgCtx.strokeStyle = isDark
-            ? "rgba(165, 180, 252, 0.4)"
-            : "rgba(99, 102, 241, 0.35)";
-          bgCtx.lineWidth = 0.8;
-          bgCtx.beginPath();
-          bgCtx.moveTo(rx + 2, ry + tierH);
-          bgCtx.lineTo(rx + rw - 2, ry + tierH);
-          bgCtx.moveTo(rx + 2, ry + tierH * 2);
-          bgCtx.lineTo(rx + rw - 2, ry + tierH * 2);
-          bgCtx.stroke();
-
-          // Small Tote / Package Accents inside shelves
-          bgCtx.fillStyle = isDark
-            ? "rgba(99, 102, 241, 0.7)"
-            : "rgba(99, 102, 241, 0.55)";
-          bgCtx.fillRect(
-            rx + 2,
-            ry + 1.5,
-            Math.max(2, rw * 0.42),
-            Math.max(1, tierH - 2.5),
-          );
-          bgCtx.fillStyle = isDark
-            ? "rgba(245, 158, 11, 0.7)"
-            : "rgba(245, 158, 11, 0.55)";
-          bgCtx.fillRect(
-            rx + rw * 0.48,
-            ry + tierH + 1.5,
-            Math.max(2, rw * 0.42),
-            Math.max(1, tierH - 2.5),
-          );
-        }
-
-        bgCtx.restore();
+        drawMapNode(bgCtx, node.type, x, y, cellW, cellH, isDark);
       }
     }
 
@@ -1063,6 +858,10 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (e.target !== canvasRef.current && !isDragging) {
+      setHoverCoord(null);
+      return;
+    }
     if (isDragging) {
       setPan({
         x: e.clientX - dragStartRef.current.x,
@@ -1260,7 +1059,13 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
           disconnected={connectionState !== "Current"}
         />
 
-        {/* Live Coordinate Tracker Badge (Top Left Overlay) */}
+        {/* Map guide and coordinates */}
+        {topology && (
+          <MapGuide
+            topology={topology}
+            hovered={isDragging ? undefined : hoveredNode?.type}
+          />
+        )}
         {hoverCoord && (
           <div className="absolute top-3 left-3 z-10 pointer-events-none flex items-center gap-2 bg-white/90 dark:bg-[#1C1C1E]/90 text-[#1D1D1F] dark:text-[#F5F5F7] px-3 py-1 rounded-full text-[10.5px] font-mono backdrop-blur-md shadow-sm border border-black/[0.06] dark:border-white/[0.1] animate-fade-in">
             <span className="text-[#0071E3] dark:text-[#2997FF] font-semibold">

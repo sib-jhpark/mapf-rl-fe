@@ -1,5 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
+  Bot,
+  MapPin,
+  ChevronDown,
+  ChevronUp,
   ChevronLeft,
   ChevronRight,
   Gauge,
@@ -21,6 +25,12 @@ import type {
   TrainingFrame,
   Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
+import {
+  yawToDegrees,
+  yawToScreenRotationDegrees,
+} from "../../utils/coordinates/coordinates.ts";
+import { robotModels, robotSymbols, type RobotModel } from "./robotSymbols.ts";
+import { isCenterFrame } from "./centerDemo.ts";
 import { replaySpeed, type ObserverRow } from "./observerStats.ts";
 
 const number = (value: number) => String(value).padStart(2, "0");
@@ -38,10 +48,60 @@ const phaseText = {
   charge: ["충전 중", "Charging"],
 };
 function modelName(row: ObserverRow, ko: boolean) {
-  if (row.equipment?.model === "roller") return ko ? "컨베이어" : "Roller";
-  if (row.equipment?.model === "stacker") return ko ? "고층 랙" : "High bay";
-  return ko ? "저상형" : "Lift";
+  return robotSymbols[row.equipment?.model ?? "lift"][ko ? "ko" : "en"];
 }
+
+function Heading({ yaw }: { yaw: number }) {
+  return (
+    <svg width="14" height="14" viewBox="-10 -10 20 20" aria-hidden="true">
+      <circle
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity=".46"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M7 0 L-5 -4 L-3 0 L-5 4 Z"
+        fill="currentColor"
+        transform={`rotate(${yawToScreenRotationDegrees(yaw)})`}
+      />
+    </svg>
+  );
+}
+
+function ModelSymbol({ model }: { model: RobotModel }) {
+  return (
+    <svg viewBox="-12 -12 24 24" width="14" height="14" aria-hidden="true">
+      <path
+        d={robotSymbols[model].path}
+        fill="currentColor"
+        fillOpacity=".1"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ModelLegend({ ko }: { ko: boolean }) {
+  return (
+    <div
+      className="control-model-key"
+      role="group"
+      aria-label={ko ? "로봇 기종 범례" : "Robot type legend"}
+    >
+      {robotModels.map((model) => (
+        <span key={model}>
+          <ModelSymbol model={model} />
+          {robotSymbols[model][ko ? "ko" : "en"]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function robotState(row: ObserverRow, ko: boolean) {
   if (row.phase === "carry" && row.kind)
     return ko
@@ -51,11 +111,17 @@ function robotState(row: ObserverRow, ko: boolean) {
 }
 export function FleetRoster({
   rows,
+  taskFrame,
+  controlFrame,
+  detail,
   slot,
   ko,
   select,
 }: {
   rows: ObserverRow[];
+  taskFrame?: TrainingFrame;
+  controlFrame?: TrainingFrame;
+  detail?: ReactNode;
   slot: number;
   ko: boolean;
   select: (i: number) => void;
@@ -63,7 +129,12 @@ export function FleetRoster({
   const [query, setQuery] = useState("");
   const [onlyHeld, setOnlyHeld] = useState(false);
   const [model, setModel] = useState("all");
-  const mixed = rows.some((row) => row.equipment);
+  const [collapsed, collapse] = useState<number>();
+  const control = !!controlFrame;
+  useLayoutEffect(() => collapse(undefined), [slot]);
+  const mixed = controlFrame
+    ? isCenterFrame(controlFrame)
+    : rows.some((row) => row.equipment);
   const filtered = rows.filter(
     (row) =>
       (!onlyHeld || row.phase === "held") &&
@@ -74,8 +145,17 @@ export function FleetRoster({
   );
   const active = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [slot, rows.length, query, onlyHeld, model]);
+    const button = active.current;
+    const list = button?.closest<HTMLElement>(".oh-list");
+    if (!button || !list) return;
+    const rect = (
+        button.closest(".control-entry") ?? button
+      ).getBoundingClientRect(),
+      box = list.getBoundingClientRect();
+    if (rect.top < box.top || rect.bottom > box.bottom)
+      list.scrollTop +=
+        rect.top - box.top - (control ? 0 : (box.height - rect.height) / 2);
+  }, [slot, rows.length, query, onlyHeld, model, control, collapsed]);
   return (
     <div
       className="oh-roster"
@@ -90,7 +170,7 @@ export function FleetRoster({
             inputMode="numeric"
             maxLength={3}
             aria-label={ko ? "로봇 번호 검색" : "Find robot by ID"}
-            placeholder={ko ? "번호 검색" : "Find ID"}
+            placeholder={ko ? "로봇 ID 검색" : "Search robot ID"}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -117,30 +197,63 @@ export function FleetRoster({
           {rows.filter((r) => r.phase === "held").length}
         </button>
       </div>
-      {mixed && (
-        <select
-          className="oh-model"
+      {mixed && controlFrame ? (
+        <div
+          className="control-models"
+          role="group"
           aria-label={ko ? "로봇 종류" : "Robot type"}
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
         >
-          {["all", "lift", "roller", "stacker"].map((value, i) => (
-            <option key={value} value={value}>
-              {
-                (ko
-                  ? ["전체 기종", "저상형 AMR", "컨베이어 AMR", "고층 랙 AMR"]
-                  : ["All models", "Lift AMR", "Roller AMR", "High-bay AMR"])[i]
-              }
-              {" · "}
-              {
-                rows.filter(
-                  (r) =>
-                    value === "all" || (r.equipment?.model ?? "lift") === value,
-                ).length
-              }
-            </option>
+          {(["all", ...robotModels] as const).map((value) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={model === value}
+              onClick={() => setModel(value)}
+            >
+              {value === "all" ? (
+                ko ? (
+                  "전체 로봇"
+                ) : (
+                  "All robots"
+                )
+              ) : (
+                <>
+                  <ModelSymbol model={value} />
+                  {robotSymbols[value][ko ? "ko" : "en"]}
+                </>
+              )}
+            </button>
           ))}
-        </select>
+        </div>
+      ) : (
+        mixed && (
+          <select
+            className="oh-model"
+            aria-label={ko ? "로봇 종류" : "Robot type"}
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            {["all", "lift", "roller", "stacker"].map((value, i) => (
+              <option key={value} value={value}>
+                {
+                  (ko
+                    ? ["전체 기종", "저상형 AMR", "컨베이어 AMR", "고층 랙 AMR"]
+                    : ["All models", "Lift AMR", "Roller AMR", "High-bay AMR"])[
+                    i
+                  ]
+                }
+                {" · "}
+                {
+                  rows.filter(
+                    (r) =>
+                      value === "all" ||
+                      (r.equipment?.model ?? "lift") === value,
+                  ).length
+                }
+              </option>
+            ))}
+          </select>
+        )
       )}
       <div className="oh-legend">
         <b>AMR</b>
@@ -171,9 +284,82 @@ export function FleetRoster({
                 : row.equipment
                   ? Forklift
                   : icons[row.kind];
+          const task = taskFrame?.robots[row.slot];
+          const direction = row.equipment?.travelYaw ?? row.yaw;
           const label =
-            (row.equipment && !held ? modelName(row, ko) + " · " : "") +
-            robotState(row, ko);
+            row.equipment && !held
+              ? equipmentDetail(row, ko, false)
+              : robotState(row, ko);
+          if (controlFrame) {
+            const r = controlFrame.robots[row.slot];
+            const open = chosen && collapsed !== slot;
+            const Arrow = open ? ChevronUp : ChevronDown;
+            return (
+              <div
+                className="control-entry"
+                key={row.slot}
+                data-selected={chosen}
+              >
+                <button
+                  type="button"
+                  className="oh-row"
+                  ref={chosen ? active : null}
+                  aria-pressed={chosen}
+                  aria-expanded={open}
+                  data-held={held}
+                  onClick={() => {
+                    if (chosen) collapse(open ? slot : undefined);
+                    else select(row.slot);
+                  }}
+                >
+                  <strong>
+                    <i>
+                      {mixed ? (
+                        <>
+                          <ModelSymbol model={row.equipment?.model ?? "lift"} />
+                          <span className="sr-only">{modelName(row, ko)}</span>
+                        </>
+                      ) : (
+                        <Bot size={14} />
+                      )}
+                    </i>
+                    robot-{number(row.slot + 1)}
+                  </strong>
+                  <span className="oh-load" data-phase={row.phase}>
+                    <Icon size={12} />
+                    {label}
+                  </span>
+                  <Arrow size={14} />
+                  <span className="control-position">
+                    <span>
+                      <MapPin size={12} />
+                      {r.x.toFixed(2)}, {r.y.toFixed(2)} m
+                    </span>
+                    <span>
+                      <Heading yaw={direction} />
+                      {Math.round(yawToDegrees(direction)) % 360}°
+                    </span>
+                  </span>
+                  {!open && (
+                    <small className="control-task">
+                      {task || controlFrame.kind !== "preview" ? (
+                        <>
+                          <Target size={12} />
+                          {ko ? "목표" : "Goal"} ({r.goal.join(", ")})
+                        </>
+                      ) : (
+                        modelName(row, ko) + " AMR"
+                      )}
+                      <span>
+                        {ko ? "완료" : "Done"} {row.jobs}
+                      </span>
+                    </small>
+                  )}
+                </button>
+                {open && detail}
+              </div>
+            );
+          }
           return (
             <button
               type="button"
@@ -200,7 +386,9 @@ export function FleetRoster({
                     fill="currentColor"
                     style={{
                       transform:
-                        "rotate(" + (90 - (row.yaw * 180) / Math.PI) + "deg)",
+                        "rotate(" +
+                        (90 + yawToScreenRotationDegrees(direction)) +
+                        "deg)",
                     }}
                   />
                 </i>
@@ -219,6 +407,7 @@ export function FleetRoster({
           );
         })}
       </div>
+      {controlFrame && !filtered.some((r) => r.slot === slot) && detail}
     </div>
   );
 }
@@ -279,7 +468,7 @@ function loadDetail(frame: TrainingFrame, slot: number, ko: boolean) {
   );
 }
 
-function equipmentDetail(row: ObserverRow, ko: boolean) {
+function equipmentDetail(row: ObserverRow, ko: boolean, showHeight = true) {
   const unit = row.equipment!;
   if (unit.level) {
     const action =
@@ -295,9 +484,7 @@ function equipmentDetail(row: ObserverRow, ko: boolean) {
     return (
       (ko ? unit.level + "단 " : "L" + unit.level + " ") +
       action +
-      " · " +
-      unit.height.toFixed(2) +
-      " m"
+      (showHeight ? " · " + unit.height.toFixed(2) + " m" : "")
     );
   }
   return modelName(row, ko) + " · " + robotState(row, ko);
@@ -345,11 +532,17 @@ export function SelectedRobot({
           <ChevronRight size={16} />
         </button>
         <b className={robot.held ? "oh-danger" : ""}>
-          {frame.kind === "preview" && !robot.held
-            ? row.equipment
-              ? equipmentDetail(row, ko)
-              : loadDetail(frame, slot, ko)
-            : robotState(row, ko)}
+          {row.charger && !robot.held
+            ? (ko ? "충전기 " : "Charger ") +
+              row.charger +
+              (ko ? " · 충전 중" : " · Charging")
+            : frame.kind === "preview" && !robot.held
+              ? row.equipment
+                ? equipmentDetail(row, ko)
+                : row.phase === "charge"
+                  ? robotState(row, ko)
+                  : loadDetail(frame, slot, ko)
+              : robotState(row, ko)}
         </b>
       </div>
       <div className="oh-facts">

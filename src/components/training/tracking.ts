@@ -6,6 +6,7 @@ import { angleBetween } from "./playback.ts";
 import { isCenterFrame, type Handling } from "./centerDemo.ts";
 import {
   centerWidth,
+  serviceGap,
   centerZones,
   equipmentAt,
   highBayHeight,
@@ -127,17 +128,18 @@ export function centerCamera(
   const { sx, sy } = centerZones[unit.zone];
   const u = x * sx + centerWidth / 2 - 0.5;
   if (unit.model === "roller") {
-    const side = 1 - 2 * smoothstep(u, 6, 11);
+    // Approach the charging bank along the open cross aisle. Keep the lens
+    // east of the end posts while passing through the narrow return lane.
     return {
-      dx: sx * side * (low ? 1.75 : 2.2),
-      dy: low ? 1.08 : 4.6,
-      dz: sy * (low ? 2.32 : 3.4),
+      dx: sx * 1.56,
+      dy: low ? 1.42 : 4.6,
+      dz: -sy * (1.35 + smoothstep(Math.abs(z), 12.5, 14.5) * 1.25),
       target: 0.72,
     };
   }
   // Look down the aisle as the mast rises. Swing out along the cross-aisle
   // for the return trip, so the lens stays outside both banks of racking.
-  const cross = 1 - smoothstep(Math.abs(z), 0.5, 2.5 + smoothstep(u, 4, 9));
+  const cross = 1 - smoothstep(Math.abs(z), 1.51, 4.5);
   const side =
     1 - 2 * (smoothstep(u, 4, 6) - smoothstep(u, 6, 9) + smoothstep(u, 9, 11));
   const top = mastTop(unit.height);
@@ -148,7 +150,7 @@ export function centerCamera(
   // A circular sweep clips the rack corner and forces an abrupt rise.
   // Keep the lateral offset within the clear aisle and trade reach for
   // elevation before crossing to the adjacent bank.
-  const dx = (1 - cross) * reach * Math.sin(angle) + cross * 2.18;
+  const dx = (1 - cross) * reach * Math.sin(angle) + cross * 0.36;
   const dz = (1 - cross) * reach * Math.cos(angle);
   // At full travel keep the lens under the 9.9 m roof cutaway threshold.
   const rise = low ? 1.2 - 0.32 * raised : 3 + top * 0.52;
@@ -162,7 +164,13 @@ export function centerCamera(
 
 // Look into the four closed circuits from the open side of each aisle.
 // At conveyors sight along the belt-side lane to keep the gripper in view.
-export function previewCamera(x: number, z: number, low: boolean) {
+export function previewCamera(
+  x: number,
+  z: number,
+  low: boolean,
+  center = false,
+) {
+  if (center) z -= (Math.sign(z) * serviceGap) / 2;
   const outer = smoothstep(Math.abs(z), 4.1, 5.48);
   const dx = x - Math.sign(x) * 6.5,
     dz = z - Math.sign(z) * 3.5;
@@ -191,8 +199,15 @@ export function previewCamera(x: number, z: number, low: boolean) {
   const target = low ? 0.87 + 0.08 * outer : 0.48 + 0.31 * outer;
   // Retain the subject distance while swinging over the centre of the outer
   // lane. The nearest gantry uprights start 1.24 m outside the robot centre.
-  const outward = outer * Math.abs(Math.cos(yaw));
-  const reach = arm / Math.hypot(1, (arm * outward) / 0.98);
+  // The new charging bank sits one cell off the inner circuit. Rise
+  // gradually above it before the ray from the lens reaches a cabinet.
+  const inner = center
+    ? (1 - smoothstep(Math.abs(z), 1.5, 4)) *
+      (1 - smoothstep(Math.abs(x), 7, 11))
+    : 0;
+  const outward =
+    Math.max(outer / 0.98, inner / 0.73) * Math.abs(Math.cos(yaw));
+  const reach = arm / Math.hypot(1, arm * outward);
   return {
     target,
     dx: reach * Math.sin(yaw),

@@ -1,25 +1,108 @@
+import type { MapNodeType } from "../../domain/map/types.ts";
 import { paintLoops } from "./previewLanes.ts";
 import {
-  beltEnd,
-  beltStart,
   centerDepth,
   centerZones,
+  chargers,
   coreX,
   coreY,
-  inbound,
-  outbound,
+  lines,
+  outside,
   rackColumns,
+  serviceGap,
+  tableY,
 } from "./centerLayout.ts";
 
 type Brush = CanvasRenderingContext2D;
 
+const inbound = "#ac5407";
+const outbound = "#067c93";
+const chargerColors = { low: "#08796c", roller: "#11769c", stacker: "#ac5407" };
+
+function belt(
+  ctx: Brush,
+  color: string,
+  x: number,
+  y: number,
+  length: number,
+  vertical = false,
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (vertical) ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = color;
+  ctx.fillRect(-0.5, -0.43, length, 0.86);
+  ctx.fillStyle = "#3f4b52";
+  ctx.fillRect(-0.5, -0.33, length, 0.66);
+  ctx.fillStyle = "#adbbc0";
+  for (let step = 0; step < length - 0.1; step += 0.147)
+    ctx.fillRect(-0.43 + step, -0.29, 0.092, 0.58);
+  ctx.restore();
+}
+
+function rack(ctx: Brush, u: number, row: number, count: number) {
+  ctx.fillStyle = "#2e4056";
+  ctx.fillRect(u - 0.49, row - 0.49, 0.98, count - 0.02);
+  for (let v = row; v < row + count; v++) {
+    ctx.fillStyle = "#b7c8da";
+    ctx.fillRect(u - 0.33, v - 0.39, 0.66, 0.78);
+    ctx.fillStyle = "#819bba";
+    ctx.fillRect(u - 0.09, v - 0.39, 0.18, 0.78);
+  }
+  ctx.fillStyle = "#5491c6";
+  for (const offset of [-0.45, 0.36])
+    ctx.fillRect(u + offset, row - 0.48, 0.09, count - 0.04);
+}
+
+function berth(ctx: Brush, x: number, y: number, color: string) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 0.055;
+  ctx.strokeRect(x - 0.44, y - 0.44, 0.88, 0.88);
+}
+
+function charger(ctx: Brush, x: number, y: number, color: string, id: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.fillRect(-0.45, -0.45, 0.9, 0.9);
+  ctx.scale(0.01, 0.01);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 36px monospace";
+  ctx.fillStyle = "#fff";
+  ctx.fillText(id, 0, 0);
+  ctx.restore();
+}
+
+// Draw the same equipment as the floor, in a single 24px legend cell.
+export function drawPlanSample(ctx: Brush, type: MapNodeType) {
+  ctx.save();
+  ctx.translate(12, 12);
+  ctx.scale(22, 22);
+  switch (type) {
+    case "pick":
+    case "place":
+      belt(ctx, type === "pick" ? inbound : outbound, 0, 0, 1);
+      break;
+    case "rack":
+      rack(ctx, 0, 0, 1);
+      break;
+    case "charger":
+      charger(ctx, 0, 0, chargerColors.low, "L1");
+      break;
+    case "buffer":
+      berth(ctx, 0, 0, inbound);
+      break;
+  }
+  ctx.restore();
+}
+
 // Both canvases are north-up. Transform the paint, then unmirror the type.
-export function paintCenter(ctx: Brush, plan = false) {
+export function paintCenter(ctx: Brush, plan = false, dark = false) {
   ctx.save();
   ctx.translate(coreX, coreY);
-  paintLoops(ctx, 14, plan);
+  paintLoops(ctx, 14 + serviceGap, plan, serviceGap);
   ctx.restore();
-
   for (const zone of centerZones) {
     const [x, y] = zone.cell(0, 0);
     ctx.save();
@@ -50,7 +133,7 @@ export function paintCenter(ctx: Brush, plan = false) {
       ctx.translate(x, y);
       ctx.rotate(angle);
       ctx.lineWidth = 0.07;
-      ctx.strokeStyle = plan ? "#717772" : "#f8f8ef";
+      ctx.strokeStyle = plan ? (dark ? "#a8b8c9" : "#62748b") : "#edf6ff";
       for (const dx of [-0.13, 0.13]) {
         ctx.beginPath();
         ctx.moveTo(dx - 0.09, -0.21);
@@ -60,105 +143,44 @@ export function paintCenter(ctx: Brush, plan = false) {
       }
       ctx.restore();
     }
-    // Wide return lanes keep a moving stacker clear of a raised carriage.
-    ctx.strokeStyle = plan ? "#f9f9f5" : "#fffdf3cc";
-    ctx.lineWidth = 0.055;
-    ctx.setLineDash([0.38, 0.28]);
-    for (const u of [5, 10]) {
+    const color = zone.incoming ? inbound : outbound;
+    for (const { aisle, table, shuttle, tip, row, door } of lines) {
+      ctx.strokeStyle = plan ? "#f4f8fc" : "#eef7ffcc";
+      ctx.lineWidth = 0.055;
+      ctx.setLineDash([0.38, 0.28]);
       ctx.beginPath();
-      ctx.moveTo(u, 8);
-      ctx.lineTo(u, 15.8);
+      ctx.moveTo(table, 8);
+      ctx.lineTo(table, 15.8);
       ctx.stroke();
+      ctx.setLineDash([]);
       for (const v of [9, 12, 15]) {
-        arrow(u - 1, v, Math.PI / 2);
-        arrow(u + 1, v, -Math.PI / 2);
+        arrow(aisle, v, (zone.sy * Math.PI) / 2);
+        arrow(shuttle, v, (-zone.sy * Math.PI) / 2);
       }
-    }
-    ctx.setLineDash([]);
-    for (const u of [4, 11]) {
-      const tile = u === 4 ? 3 : 12;
-      ctx.fillStyle = "#08796c48";
-      ctx.fillRect(u - 0.47, 3.43, 0.94, 1.14);
-      ctx.strokeStyle = "#08796c";
-      ctx.lineWidth = 0.066;
-      ctx.strokeRect(u - 0.47, 3.43, 0.94, 1.14);
-      ctx.fillStyle = "#08796c";
-      ctx.beginPath();
-      ctx.moveTo(u + 0.03, 4.39);
-      ctx.lineTo(u - 0.24, 3.94);
-      ctx.lineTo(u, 3.94);
-      ctx.lineTo(u - 0.03, 3.61);
-      ctx.lineTo(u + 0.24, 4.07);
-      ctx.lineTo(u, 4.07);
-      ctx.closePath();
-      ctx.fill();
+      for (let u = tip + 2; u < door - 0.5; u += 3)
+        arrow(u, row + 0.85, zone.incoming ? Math.PI : 0);
+      arrow(door + 0.85, 0.7, (zone.sy * Math.PI) / 2);
+      for (const u of [aisle, shuttle]) berth(ctx, u, tableY, color);
       if (plan) {
-        ctx.fillStyle = "#183d3b";
-        ctx.fillRect(tile - 0.42, 3.57, 0.84, 0.86);
-        ctx.fillStyle = "#53e1b8";
-        ctx.fillRect(tile - 0.22, 3.68, 0.44, 0.64);
-      }
-    }
-    ctx.lineWidth = 0.046;
-    ctx.strokeStyle = plan ? "#fff" : "#fbfaf0";
-    ctx.beginPath();
-    ctx.roundRect(5.5, 1.5, 6, 5, 0.45);
-    ctx.stroke();
-    label(7.5, 4, zone.id, 2.65, "#424a4a", 0.76);
-    label(18.8, 4, zone.id + "   /   CONVEYOR", 7.4, "#3a4547", 0.58);
-    for (const line of [inbound, outbound]) {
-      const incoming = line === inbound;
-      const color = incoming ? "#147768" : "#ad4b1b";
-      const angle = incoming ? Math.PI : 0;
-      for (const u of [7.8, 9.3]) arrow(u, line, angle);
-      for (const u of [16, 20, 24])
-        arrow(u, line + (incoming ? -0.87 : 0.87), angle);
-      label(
-        13.45,
-        line + (incoming ? -0.91 : 0.91),
-        incoming ? "IN" : "OUT",
-        2.45,
-        color,
-      );
-      for (const u of [4, 6, 11]) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 0.055;
-        ctx.strokeRect(u - 0.44, line - 0.44, 0.88, 0.88);
-      }
-      if (plan) {
-        for (const [a, b] of [
-          [5, 5],
-          [beltStart, beltEnd],
-        ]) {
-          const length = b - a + 0.94;
-          ctx.fillStyle = color;
-          ctx.fillRect(a - 0.47, line - 0.43, length, 0.86);
-          ctx.fillStyle = "#3f4b52";
-          ctx.fillRect(a - 0.47, line - 0.33, length, 0.66);
-          ctx.fillStyle = "#adbbc0";
-          for (let step = 0; step < length - 0.1; step += 0.147)
-            ctx.fillRect(a - 0.43 + step, line - 0.29, 0.092, 0.58);
-        }
-        label(beltEnd, line, incoming ? "IN" : "OUT", 1.18, color, 0.35);
+        belt(ctx, color, table, tableY, 1);
+        belt(ctx, color, tip, row, door - tip + 1);
+        belt(ctx, color, door, outside, row - outside, true);
       }
     }
     if (plan) {
-      for (const u of rackColumns) {
-        ctx.fillStyle = "#293e4a";
-        ctx.fillRect(u - 0.49, 7.51, 0.98, 7.98);
-        for (let v = 8; v <= 15; v++) {
-          ctx.fillStyle = "#bdc8cd";
-          ctx.fillRect(u - 0.33, v - 0.39, 0.66, 0.78);
-          ctx.fillStyle = "#94a3ad";
-          ctx.fillRect(u - 0.09, v - 0.39, 0.18, 0.78);
-        }
-        ctx.fillStyle = "#dc702e";
-        for (const offset of [-0.45, 0.36])
-          ctx.fillRect(u + offset, 7.52, 0.09, 7.96);
-      }
+      for (const u of rackColumns) rack(ctx, u, 8, 8);
       for (const bay of zone.bays)
         label(bay.x, bay.y, "L" + bay.level, 0.87, "#284b72", 0.34);
     }
     ctx.restore();
+  }
+  for (const { id, model, x, y, dockY } of chargers) {
+    const color = chargerColors[model];
+    ctx.fillStyle = color + "40";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.055;
+    ctx.fillRect(x + 0.04, centerDepth - dockY - 0.96, 0.92, 0.92);
+    ctx.strokeRect(x + 0.04, centerDepth - dockY - 0.96, 0.92, 0.92);
+    if (plan) charger(ctx, x + 0.5, centerDepth - y - 0.5, color, id);
   }
 }

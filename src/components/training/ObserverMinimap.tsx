@@ -1,14 +1,9 @@
 import { memo, useMemo } from "react";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
+import { yawToScreenRotationDegrees } from "../../utils/coordinates/coordinates.ts";
 import { labYaw, planPoint, trainingBounds } from "./geometry.ts";
 import { isCenterFrame } from "./centerDemo.ts";
-import {
-  beltEnd,
-  beltStart,
-  centerZones,
-  inbound,
-  outbound,
-} from "./centerLayout.ts";
+import { chargers, centerZones, lines, outside } from "./centerLayout.ts";
 
 type Props = {
   frame: TrainingFrame;
@@ -17,8 +12,7 @@ type Props = {
   ko: boolean;
 };
 
-const amber = "#e9b936",
-  red = "#cc4037";
+const red = "#cc4037";
 export const ObserverMinimap = memo(function ObserverMinimap({
   frame,
   slot,
@@ -47,41 +41,40 @@ export const ObserverMinimap = memo(function ObserverMinimap({
   function marker(i: number) {
     const { x, y } = points[i];
     const r = robots[i];
-    const angle = (-(r.yawRadians ?? labYaw(r.heading)) * 180) / Math.PI;
     const selected = i === focused;
     const unit = center?.handling[i];
+    const angle = yawToScreenRotationDegrees(
+      unit?.travelYaw ?? r.yawRadians ?? labYaw(r.heading),
+    );
     const color = r.held
       ? red
       : selected
-        ? amber
+        ? "var(--gold)"
         : unit?.model === "roller"
-          ? "#009ec2"
+          ? "var(--outfeed)"
           : unit
-            ? "#ec7c23"
-            : "#faf9f5";
+            ? "var(--infeed)"
+            : "var(--paper)";
     return (
       <g key={i} transform={`translate(${x} ${y}) scale(${scale})`}>
         {selected && (
-          <>
-            <circle
-              r="0.89"
-              fill={color + "38"}
-              stroke="#242422"
-              strokeWidth=".17"
-            />
-            <circle r=".85" fill="#242422" stroke={color} strokeWidth=".14" />
-          </>
+          <circle r=".89" fill={color} stroke="var(--card)" strokeWidth=".17" />
         )}
         <path
           d="M.66 0L-.47 .45L-.26 0L-.47 -.45Z"
           transform={`rotate(${angle})`}
-          fill={r.held ? red : selected ? "#ffffff" : color}
-          stroke="#242422"
+          fill={selected ? "#ffffff" : color}
+          stroke="var(--base)"
           strokeLinejoin="round"
           strokeWidth=".08"
         />
-        {unit?.phase === "charge" && (
-          <circle r="0.74" fill="none" stroke="#0b7964" strokeWidth=".29" />
+        {center?.dockSlots.includes(i) && (
+          <circle
+            r="0.74"
+            fill="none"
+            stroke="var(--green)"
+            strokeWidth=".29"
+          />
         )}
         {r.held && (
           <>
@@ -103,8 +96,8 @@ export const ObserverMinimap = memo(function ObserverMinimap({
 
   return (
     <svg
-      className="block w-full h-full cursor-crosshair pointer-events-auto focus-visible:outline focus-visible:outline-amber-300"
-      style={{ background: "#bdbbb5" }}
+      className="block w-full h-full cursor-crosshair pointer-events-auto focus-visible:outline focus-visible:outline-[var(--gold)]"
+      style={{ background: "var(--soft)" }}
       viewBox={`-0.75 -0.75 ${w + 1.5} ${h + 1.5}`}
       role="slider"
       tabIndex={0}
@@ -156,48 +149,51 @@ export const ObserverMinimap = memo(function ObserverMinimap({
       <rect
         width={w}
         height={h}
-        fill="#555952"
-        stroke="#555952"
+        fill="var(--rack)"
+        stroke="var(--rack)"
         strokeWidth=".1"
       />
-      <path d={cells} fill="#ceccc5" stroke="#ceccc5" strokeWidth=".06" />
+      <path
+        d={cells}
+        fill="var(--soft)"
+        stroke="var(--soft)"
+        strokeWidth=".06"
+      />
       {center &&
         centerZones.map((zone) => (
           <g key={zone.id}>
-            {[inbound, outbound].map((line) => {
-              const p = planPoint(
-                map,
-                ...zone.cell((beltStart + beltEnd) / 2, line),
-              );
-              const length = beltEnd - beltStart + 1;
+            {lines.map(({ row, tip, door }) => {
+              const start = planPoint(map, ...zone.cell(door, outside)),
+                end = planPoint(map, ...zone.cell(tip, row));
               return (
-                <rect
-                  key={line}
-                  x={p.x - length / 2}
-                  y={p.y - 0.5}
-                  width={length}
-                  height={1}
-                  fill={line === inbound ? "#147768" : "#ad4b1b"}
-                />
-              );
-            })}
-            {[3, 12].map((x) => {
-              const p = planPoint(map, ...zone.cell(x, 4));
-              return (
-                <rect
-                  key={x}
-                  x={p.x - 0.6}
-                  y={p.y - 0.6}
-                  width="1.2"
-                  height="1.2"
-                  fill="#26cd9f"
-                  stroke="#16423d"
-                  strokeWidth=".14"
+                <path
+                  key={tip}
+                  d={`M${start.x} ${start.y} V${end.y} H${end.x}`}
+                  fill="none"
+                  stroke={zone.incoming ? "var(--infeed)" : "var(--outfeed)"}
+                  strokeWidth="0.9"
+                  strokeLinecap="square"
                 />
               );
             })}
           </g>
         ))}
+      {center &&
+        chargers.map(({ x, y }, i) => {
+          const p = planPoint(map, x, y);
+          return (
+            <rect
+              key={i}
+              x={p.x - 0.45}
+              y={p.y - 0.45}
+              width="0.9"
+              height="0.9"
+              fill={center.dockSlots[i] >= 0 ? "var(--green)" : "var(--infeed)"}
+              stroke="var(--rack)"
+              strokeWidth=".1"
+            />
+          );
+        })}
       {center?.parcels.map((parcel, i) => {
         const p = planPoint(map, parcel.x, parcel.y);
         return (
@@ -228,7 +224,7 @@ export const ObserverMinimap = memo(function ObserverMinimap({
               strokeWidth=".09"
             />
             {kind === 2 && (
-              <path d="M-.45 0h.9" stroke="#242422" strokeWidth=".16" />
+              <path d="M-.45 0h.9" stroke="var(--base)" strokeWidth=".16" />
             )}
           </g>
         );
@@ -236,11 +232,11 @@ export const ObserverMinimap = memo(function ObserverMinimap({
       <g transform={`translate(${goal.x} ${goal.y}) scale(${scale})`}>
         <path
           d="M0 -.72L.72 0L0 .72L-.72 0Z"
-          fill="#e9b936"
-          stroke="#242422"
+          fill="var(--gold)"
+          stroke="var(--base)"
           strokeWidth=".15"
         />
-        <circle r=".13" fill="#242422" />
+        <circle r=".13" fill="var(--card)" />
       </g>
       {robots.map((_, i) => (i === focused ? null : marker(i)))}
       {marker(focused)}

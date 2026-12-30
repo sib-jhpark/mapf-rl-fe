@@ -5,7 +5,7 @@ import type { WarehouseAssets } from "./warehouseAssets.ts";
 import { rackHeight } from "./tracking.ts";
 import { trainingBounds } from "./geometry.ts";
 import { paintLoops, previewGeometry } from "./previewLanes.ts";
-import { equipmentAt } from "./centerLayout.ts";
+import { equipmentAt, lines } from "./centerLayout.ts";
 import { paintCenter } from "./centerPaint.ts";
 import { centerFixtures } from "./centerEquipment.ts";
 
@@ -84,7 +84,7 @@ function floor(
   ctx.save();
   // Canvas top is north. Draw in metres from the north-west slab corner.
   ctx.scale(ctx.canvas.width / w, ctx.canvas.height / h);
-  ctx.fillStyle = "#bdbbb5";
+  ctx.fillStyle = "#b8c2cd";
   ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.globalCompositeOperation = "luminosity";
@@ -95,7 +95,7 @@ function floor(
   ctx.restore();
   for (let z = 0; z < h; z += 3)
     for (let x = 0; x < w; x += 3) {
-      ctx.fillStyle = rng() > 0.5 ? "#f6f6e609" : "#142a3d0b";
+      ctx.fillStyle = rng() > 0.5 ? "#edf6ff09" : "#142a3d0b";
       ctx.fillRect(x, z, 3, 3);
       ctx.lineWidth = 0.014;
       ctx.strokeStyle = "#28354888";
@@ -127,14 +127,14 @@ function floor(
   ctx.transform(1, 0, -0.38, 1, 0, 0);
   for (let x = 0; x < w + h * 0.4; x += 8) {
     const light = ctx.createLinearGradient(x, 0, x + 5, 0);
-    light.addColorStop(0, "#fff9e700");
-    light.addColorStop(0.42, "#fff9e775");
-    light.addColorStop(1, "#fff9e700");
+    light.addColorStop(0, "#edf5ff00");
+    light.addColorStop(0.42, "#edf5ff66");
+    light.addColorStop(1, "#edf5ff00");
     ctx.fillStyle = light;
     ctx.fillRect(x, 0, 5, h);
   }
   ctx.restore();
-  ctx.strokeStyle = "#ffc341";
+  ctx.strokeStyle = "#e2f1ff";
   ctx.lineWidth = 0.065;
   ctx.strokeRect(0.14, 0.14, w - 0.28, h - 0.28);
   if (center) paintCenter(ctx);
@@ -301,11 +301,11 @@ export function createTrainingWarehouse(
   if (preview) serviceWalk(steel);
   if (center) centerFixtures(group, steel, cartons);
   const rng = randomStream();
-  const upright = 0x555952,
-    orange = 0xd96b25,
-    slate = 0x41433f;
-  const kraft = [0xf6c98c, 0xc69a69, 0xe0b676, 0xfbe7c4, 0xb6845a];
-  const plastic = [0x495a48, 0x455a65, 0x825431, 0x7f8477];
+  const upright = 0x415269,
+    rail = 0x457aab,
+    slate = 0x374557;
+  const kraft = [0xe1c7a8, 0xbda384, 0xd2b891, 0xe9decb, 0xa68770];
+  const plastic = [0x436578, 0x465f76, 0x486785, 0x788a9b];
   const detailed = center || w * h - free.length <= 128;
 
   for (let row = 0; row < h; row++)
@@ -369,10 +369,10 @@ export function createTrainingWarehouse(
         steel.box(0x4d6275, x, level, z, 0.853, 0.038, 0.865);
         for (const sign of [-1, 1]) {
           const pz = z + sign * 0.441;
-          steel.box(orange, x, level, pz, 0.865, 0.072, 0.053);
+          steel.box(rail, x, level, pz, 0.865, 0.072, 0.053);
           if (detailed && !occupied(col, row + sign)) {
             steel.box(
-              0xf2f4e8,
+              0xe9f1fb,
               x - 0.229,
               level,
               pz + sign * 0.027,
@@ -479,7 +479,17 @@ export function createTrainingWarehouse(
     crates.castShadow = crates.receiveShadow = true;
     group.add(crates);
   }
-  const roof = hall(w, h, group, steel, wood, cartons, rng, assets, center);
+  const { roof, yard } = hall(
+    w,
+    h,
+    group,
+    steel,
+    wood,
+    cartons,
+    rng,
+    assets,
+    center,
+  );
   steel.finish(
     group,
     "Steel uprights, beams and end stations",
@@ -496,7 +506,7 @@ export function createTrainingWarehouse(
     () =>
       new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.88 }),
   );
-  return { group, roof, concrete: slab.material };
+  return { group, roof, yard, concrete: slab.material };
 }
 
 // Beyond the simulation boundary all dimensions are scenery in metres.
@@ -520,9 +530,9 @@ function hall(
     logistics = new Batch();
   const halfW = w / 2 + (center ? 5 : 14),
     halfD = h / 2 + (center ? 6 : 16);
-  const iron = 0x555952,
-    zinc = 0xa8aaa3,
-    beam = 0xd96b25,
+  const iron = 0x415269,
+    zinc = 0xa4b3c6,
+    beam = 0x416c94,
     yellow = 0xe9b936;
   const concrete = assets.albedo.clone();
   concrete.colorSpace = THREE.SRGBColorSpace;
@@ -530,13 +540,16 @@ function hall(
   concrete.repeat.set(halfW / 3, halfD / 3);
   const slab = new THREE.Mesh(
     new THREE.PlaneGeometry(halfW * 2, halfD * 2),
-    new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.48 }),
+    new THREE.MeshStandardMaterial({
+      map: concrete,
+      roughness: 0.72,
+    }),
   );
   slab.rotation.x = -Math.PI / 2;
   slab.position.y = -0.018;
   slab.receiveShadow = true;
   group.add(slab);
-  shell.box(0xcbc9bd, 0, 12.12, 0, halfW * 2, 0.2, halfD * 2);
+  shell.box(0xc6d3df, 0, 12.12, 0, halfW * 2, 0.2, halfD * 2);
   for (let x = -halfW + 2; x < halfW; x += 5) {
     for (const y of [10.65, 11.92])
       shell.box(iron, x, y, 0, 0.17, 0.17, halfD * 2);
@@ -554,9 +567,9 @@ function hall(
     }
     shell.box(0xaf3926, x + 0.32, 10.54, 0, 0.081, 0.081, halfD * 2);
     for (let z = -halfD + 3; z < halfD; z += 6) {
-      fixtures.box(0xfffae9, x + 2.5, 11.96, z, 1.65, 0.05, 5.65);
+      fixtures.box(0xf1f7ff, x + 2.5, 11.96, z, 1.65, 0.05, 5.65);
       shell.box(iron, x, 10.41, z, 0.56, 0.16, 2.61);
-      fixtures.box(0xfffdf5, x, 10.31, z, 0.48, 0.045, 2.5);
+      fixtures.box(0xf5f9ff, x, 10.31, z, 0.48, 0.045, 2.5);
       shell.box(0xaf3926, x + 0.32, 10.36, z, 0.04, 0.36, 0.04);
       shell.box(zinc, x + 0.32, 10.18, z, 0.15, 0.028, 0.15);
     }
@@ -621,7 +634,7 @@ function hall(
     }
     for (let x = -w / 2; x < w / 2; x += 3) {
       logistics.box(
-        0xece8de,
+        0xe1e9f2,
         x,
         -0.009,
         side * (h / 2 + 3.28),
@@ -630,11 +643,43 @@ function hall(
         0.082,
       );
     }
-    shell.box(0xb6b7ae, side * halfW, 6, 0, 0.2, 12, halfD * 2);
-    shell.box(0xc1c0b9, 0, 6, side * halfD, halfW * 2, 12, 0.2);
+    shell.box(0xa7b5c4, side * halfW, 6, 0, 0.2, 12, halfD * 2);
+    const doors = center
+      ? lines
+          .flatMap(({ door }) => [door + 0.5 - w / 2, w / 2 - 0.5 - door])
+          .sort((a, b) => a - b)
+      : [];
+    let start = -halfW;
+    for (const door of doors) {
+      const end = door - 0.95;
+      shell.box(
+        0xbac6d1,
+        (start + end) / 2,
+        6,
+        side * halfD,
+        end - start,
+        12,
+        0.2,
+      );
+      shell.box(0xbac6d1, door, 7, side * halfD, 1.9, 10, 0.2);
+      shell.box(yellow, door, 2, side * halfD, 2, 0.12, 0.35);
+      for (const edge of [-1, 1])
+        shell.box(iron, door + edge * 0.9, 1, side * halfD, 0.12, 2, 0.35);
+      start = door + 0.95;
+    }
+    shell.box(
+      0xbac6d1,
+      (start + halfW) / 2,
+      6,
+      side * halfD,
+      halfW - start,
+      12,
+      0.2,
+    );
     for (let x = -halfW + 3; x < halfW; x += 6) {
+      if (doors.some((door) => Math.abs(x - door) < 3.4)) continue;
       const back = side * halfD;
-      fixtures.box(0xfffae8, x, 8.6, back - side * 0.12, 5.74, 2.47, 0.05);
+      fixtures.box(0xf0f6ff, x, 8.6, back - side * 0.12, 5.74, 2.47, 0.05);
       shell.box(iron, x, 2.51, back - side * 0.18, 4.4, 5.02, 0.21);
       for (let i = 0; i < 24; i++)
         shell.box(
@@ -651,7 +696,7 @@ function hall(
       pallet(x, 0, back - side * 2.2, 1.2);
     }
     for (let z = -halfD + 3; z < halfD; z += 6) {
-      fixtures.box(0xfffae8, side * (halfW - 0.12), 8.6, z, 0.05, 2.47, 5.76);
+      fixtures.box(0xf0f6ff, side * (halfW - 0.12), 8.6, z, 0.05, 2.47, 5.76);
       shell.box(iron, side * (halfW - 0.3), 6, z - 3, 0.35, 12, 0.35);
     }
     if (center) continue;
@@ -703,5 +748,5 @@ function hall(
     () => new THREE.MeshStandardMaterial({ roughness: 0.59, metalness: 0.29 }),
   );
   for (const part of roof.children) part.castShadow = false;
-  return roof;
+  return { roof, yard: slab.material };
 }

@@ -25,6 +25,7 @@ export function paintLoops(
   ctx: CanvasRenderingContext2D,
   h: number,
   plan = false,
+  gap = 0,
 ) {
   function arrow(x: number, y: number, angle: number) {
     ctx.save();
@@ -43,7 +44,7 @@ export function paintLoops(
   }
   loops.forEach(([ox, oy], i) => {
     const left = ox + 0.5,
-      bottom = h - oy - 0.5;
+      bottom = h - oy - 0.5 - (oy >= 7 ? gap : 0);
     const forward = i === 0 || i === 3;
     const accent = "#e9b936";
     ctx.save();

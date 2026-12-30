@@ -1,47 +1,55 @@
 import type {
   TrainingFrame,
   Trajectory,
+  PayloadPose,
 } from "../../contracts/adapters/localTraining.ts";
 import {
-  aisleX,
-  beltEnd,
-  beltStart,
   centerFloor,
   centerName,
   centerZones,
+  centerDepth,
+  centerWidth,
+  chargers,
   coreX,
-  coreY,
-  inbound,
-  outbound,
+  recordedY,
+  lines,
+  outside,
+  tableY,
   rollerHeight,
   shelfHeight,
   type CenterZone,
 } from "./centerLayout.ts";
 
-// Scripted, seekable exhibit. No commands, telemetry or live policy inputs.
-// One high-bay round trip takes the full recording. Its partner runs half
-// a cycle later, so each buffer has one producer and consumer at a time.
-const period = 914,
-  shuttlePeriod = period / 2;
-// A handoff occupies one stationary dwell. Drives, parcels, the HUD and
-// completion counts all use the same inclusive start and exclusive end.
+// Scripted exhibit only. Each shuttle feeds two aisles every 91.4 s.
+// Two stackers alternate on each aisle, swapping storage and retrieval
+// faces on successive trips through the warehouse.
+const cycle = 914,
+  period = 2 * cycle;
+const shipDelay = 210;
+const shuttleOffset = (zone: CenterZone) =>
+  zone.offset + (zone.incoming ? 0 : cycle - shipDelay);
 type Dwell = { start: number; end: number };
 const handoff = (start: number): Dwell => ({ start, end: start + 25 });
 const during = (t: number, { start, end }: Dwell) => t >= start && t < end;
-const infeed = handoff(0),
-  toBuffer = handoff(90),
-  fromBuffer = handoff(173),
-  outfeed = handoff(263),
-  rollerCharge = { start: 325, end: 420 };
-const toTable = handoff(0),
-  liftCharge = { start: 53, end: 110 },
-  fromTable = handoff(138);
+const pickup = [handoff(120), handoff(265)];
+const fromTable = handoff(0);
+const dropoff = handoff(730);
+const receiving = [
+  { source: handoff(0), sink: handoff(65) },
+  { source: handoff(150), sink: handoff(195) },
+];
+const shipping = [
+  { source: handoff(0), sink: handoff(65) },
+  { source: handoff(170), sink: handoff(215) },
+];
+const liftCharge = { start: 1010, end: 1080 };
+const rollerCharge = { start: 510, end: 560 };
 const riseTime = 58,
   forkTime = 14,
   transfer = riseTime + forkTime,
   service = 2 * transfer;
-const storeStart = 333,
-  pickStart = 583,
+const storeStart = 185,
+  pickStart = 425,
   stored = storeStart + transfer,
   picked = pickStart + transfer;
 
@@ -50,6 +58,7 @@ type Sample = Trajectory["frames"][number][number];
 type Parcel = { x: number; y: number; height: number };
 export type Handling = {
   model: "roller" | "stacker";
+  travelYaw: number;
   phase: "pick" | "place" | "lift" | "empty" | "carry" | "charge";
   loaded: boolean;
   battery: number;
@@ -61,58 +70,104 @@ export type Handling = {
 export type CenterFrame = TrainingFrame & {
   parcels: Parcel[];
   handling: (Handling | undefined)[];
+  // Slot at each physical contact, or -1 for an available charger.
+  dockSlots: number[];
 };
 export function isCenter(scene: Pick<TrainingFrame, "kind" | "scene">) {
   return scene.kind === "preview" && scene.scene === centerName;
 }
 export function isCenterFrame(frame: TrainingFrame): frame is CenterFrame {
-  return isCenter(frame) && "handling" in frame && "parcels" in frame;
+  return (
+    isCenter(frame) &&
+    "handling" in frame &&
+    "parcels" in frame &&
+    "dockSlots" in frame
+  );
 }
 
-const shuttleRoute: Waypoint[] = [
-  [infeed.start, 11, inbound],
-  [infeed.end, 11, inbound],
-  [toBuffer.start, 6, inbound],
-  [toBuffer.end, 6, inbound],
-  [fromBuffer.start, 6, outbound],
-  [fromBuffer.end, 6, outbound],
-  [outfeed.start, 11, outbound],
-  [outfeed.end, 11, outbound],
-  [rollerCharge.start, 11, 4],
-  [rollerCharge.end, 11, 4],
-  [shuttlePeriod, 11, inbound],
-];
-
-function stackerRoute(zone: CenterZone, index: number): Waypoint[] {
-  const put = zone.bays[index],
-    pick = zone.bays[1 - index];
-  const a = aisleX[index],
-    b = aisleX[1 - index];
-  const route: Waypoint[] = [
-    [toTable.start, 4, outbound],
-    [toTable.end, 4, outbound],
-    [liftCharge.start, 4, 4],
-    [liftCharge.end, 4, 4],
-    [fromTable.start, 4, inbound],
-    [fromTable.end, 4, inbound],
-    [213, 4, 7],
+function stop({ start, end }: Dwell, x: number, y: number): Waypoint[] {
+  return [
+    [start, x, y],
+    [end, x, y],
   ];
-  if (a !== 4) route.push([269, a, 7]);
-  route.push(
-    [storeStart, a, put.y],
-    [storeStart + service, a, put.y],
-    [505, a, 16],
-    [555, b, 16],
-    [pickStart, b, pick.y],
-    [pickStart + service, b, pick.y],
-    // Step away from the pick face before returning. The partner
-    // replenishes that same face via the other side of the aisle.
-    [754, b + 2, pick.y],
-    [820, b + 2, 7],
-    [890, 4, 7],
-    [period, 4, outbound],
-  );
-  return route;
+}
+function shuttleRoute(zone: CenterZone): Waypoint[] {
+  const [a, b] = lines;
+  const [first, second] = zone.incoming ? receiving : shipping;
+  const start = zone.incoming ? a.row : tableY;
+  const end = zone.incoming ? tableY : b.row;
+  const charger = chargers.find(
+    (c) => c.model === "roller" && zone.cell(c.x, c.dockY)[1] < centerDepth / 2,
+  )!;
+  const [dx, dy] = zone.cell(charger.x, charger.dockY);
+  return [
+    ...stop(first.source, a.shuttle, start),
+    ...stop(first.sink, a.shuttle, zone.incoming ? tableY : a.row),
+    [zone.incoming ? 110 : 115, a.shuttle, b.row],
+    ...(!zone.incoming ? [[153, b.shuttle, b.row] as Waypoint] : []),
+    ...stop(second.source, b.shuttle, zone.incoming ? b.row : tableY),
+    ...stop(second.sink, b.shuttle, end),
+    ...(!zone.incoming ? [[260, b.shuttle, tableY] as Waypoint] : []),
+    [300, 15, tableY],
+    [390, 15, dy],
+    ...stop(rollerCharge, dx, dy),
+    [680, 15, dy],
+    [770, 15, 5],
+    [805, b.shuttle, 5],
+    [816, b.shuttle, b.row],
+    [858, a.shuttle, b.row],
+    [cycle, a.shuttle, start],
+  ];
+}
+function stackerRoute(zone: CenterZone, i: number): Waypoint[] {
+  const a = lines[i].aisle;
+  const put = zone.cell(0, zone.bays[i].y)[1],
+    pick = centerDepth - 1 - put;
+  // Stackers always drive south to north. The two return lanes use
+  // separate charger rows and their partners follow one cycle later.
+  const charger = chargers.find(
+    (c) =>
+      c.model === "stacker" &&
+      c.x < centerWidth / 2 &&
+      (i === 0 ? c.y < centerDepth / 2 : c.y > centerDepth / 2),
+  )!;
+  const y = charger.dockY;
+  return [
+    ...stop(fromTable, a, tableY),
+    [storeStart, a, put],
+    [storeStart + service, a, put],
+    [pickStart, a, pick],
+    [pickStart + service, a, pick],
+    ...stop(dropoff, a, centerDepth - 1 - tableY),
+    [773, a, 29],
+    [791, a + 2, 29],
+    [877, a + 2, y],
+    ...stop(liftCharge, charger.x, y),
+    [1230, a + 2, y],
+    [1430, a + 2, 8],
+    [1460, a, 8],
+    [1800, a, 8],
+    [period, a, tableY],
+  ];
+}
+
+const routes = centerZones.map((zone) => ({
+  shuttle: shuttleRoute(zone),
+  stackers: lines.map((_, i) => stackerRoute(zone, i)),
+}));
+
+// The deck and forks keep their alignment during sideways travel. A dwell
+// retains the arrival direction, even after seeking across the loop seam.
+function travelYaw(zone: CenterZone, route: Waypoint[], t: number) {
+  let end = route.findIndex(([tick]) => tick > t);
+  for (let i = 1; i < route.length; i++) {
+    const [, x, y] = route[end - 1],
+      [, u, v] = route[end];
+    if (x !== u || y !== v)
+      return Math.atan2((v - y) * zone.sy, (u - x) * zone.sx);
+    end = end === 1 ? route.length - 1 : end - 1;
+  }
+  return 0;
 }
 
 function ease(t: number, from: number, to: number) {
@@ -120,9 +175,8 @@ function ease(t: number, from: number, to: number) {
   return u * u * (3 - 2 * u);
 }
 
-// Omnidirectional platforms keep their transfer axis aligned to the line.
-// Interpolate just the base here. The deck, forks and cases share the same
-// interpolated base at display time, even at a fractional seek position.
+// Trapezoidal velocity keeps long trips at cruise speed. All changes of
+// direction and handling operations start and end at zero speed.
 function travel(
   zone: CenterZone,
   route: Waypoint[],
@@ -132,48 +186,75 @@ function travel(
   const end = route.findIndex(([tick]) => tick > t);
   const [t0, x, y] = route[end - 1],
     [t1, u, v] = route[end];
-  const k = ease(t, t0, t1);
-  const position = zone.cell(x + (u - x) * k, y + (v - y) * k);
-  const goal = zone.cell(u, v);
+  const s = (t - t0) / (t1 - t0);
+  const ramp = Math.min(0.25, 6 / (t1 - t0));
+  const k =
+    (s < ramp
+      ? (s * s) / (2 * ramp)
+      : s > 1 - ramp
+        ? 1 - ramp - (1 - s) ** 2 / (2 * ramp)
+        : s - ramp / 2) /
+    (1 - ramp);
   return [
-    ...position,
+    ...zone.cell(x + (u - x) * k, y + (v - y) * k),
     roller ? (zone.sx > 0 ? 0 : Math.PI) : (zone.sy * Math.PI) / 2,
-    ...goal,
+    ...zone.cell(u, v),
   ];
 }
 
-// Expand only the validated local recording. Retain its 24 lift chassis
-// and payload identity across the seam, omitting the old vacuum transfers.
+// The source reorders identical loads at the loop seam. Match by their
+// exact terminal sample before joining the two tours for interpolation.
+function repeatCargo(source: PayloadPose[][]) {
+  const order = source[cycle].map((last) =>
+    source[0].findIndex((first) => first.every((v, i) => v === last[i])),
+  );
+  if (order.includes(-1) || new Set(order).size !== order.length)
+    throw new Error("Ambiguous cargo seam");
+  const rows = source.map((row) =>
+    row.map(
+      ([kind, x, y, ...rest]): PayloadPose => [
+        kind,
+        x + coreX,
+        recordedY(y),
+        ...rest,
+      ],
+    ),
+  );
+  return [...rows, ...rows.slice(1).map((row) => order.map((i) => row[i]))];
+}
 export function distributionPreview(clip: Trajectory): Trajectory {
   if (
     clip.kind !== "preview" ||
     clip.scene !== "warehouse-24" ||
-    clip.periodTicks !== period ||
+    clip.periodTicks !== cycle ||
     !clip.cargoFrames
   )
     throw new Error("Incompatible warehouse recording");
   const free = centerFloor(clip.free);
-  const routes = centerZones.map((zone) =>
-    zone.stackers.map((_, i) => stackerRoute(zone, i)),
-  );
-  const frames = clip.frames.map((base, tick) => {
-    const robots = base.map(
+  const frames = Array.from({ length: period }, (_, tick) => {
+    const robots = clip.frames[tick % cycle].map(
       ([x, y, yaw, gx, gy]): Sample => [
         x + coreX,
-        y + coreY,
+        recordedY(y),
         yaw,
         gx + coreX,
-        gy + coreY,
+        recordedY(gy),
       ],
     );
     for (const zone of centerZones) {
       const t = tick + zone.offset;
-      robots[zone.roller] = travel(zone, shuttleRoute, t % shuttlePeriod, true);
+      const route = routes[zone.index];
+      robots[zone.roller] = travel(
+        zone,
+        route.shuttle,
+        (tick + shuttleOffset(zone)) % cycle,
+        true,
+      );
       zone.stackers.forEach((slot, i) => {
         robots[slot] = travel(
-          zone,
-          routes[zone.index][i],
-          (t + i * shuttlePeriod) % period,
+          centerZones[zone.index % 2],
+          route.stackers[i],
+          liftTime(zone, i, t),
           false,
         );
       });
@@ -185,134 +266,158 @@ export function distributionPreview(clip: Trajectory): Trajectory {
     scene: centerName,
     free,
     frames,
+    periodTicks: period,
     transfers: undefined,
-    cargoFrames: clip.cargoFrames.map((row) =>
-      row.map(([kind, x, y, ...rest]) => [kind, x + coreX, y + coreY, ...rest]),
-    ),
+    cargoFrames: repeatCargo(clip.cargoFrames),
   };
 }
 
+function liftTime(zone: CenterZone, i: number, t: number) {
+  return (t + period + (zone.incoming ? 0 : cycle) - pickup[i].start) % period;
+}
 export function centerDeliveries(ticks: number[][]) {
   for (const zone of centerZones) {
+    const at = (time: number) => (time + period - zone.offset) % period;
+    for (const { sink } of zone.incoming ? receiving : shipping) {
+      const end = sink.end + (zone.incoming ? 0 : shipDelay);
+      ticks[zone.roller].push(at(end), at(end + cycle));
+    }
     zone.stackers.forEach((slot, i) => {
-      const at = (t: number) =>
-        (t + period - zone.offset + i * shuttlePeriod) % period;
-      ticks[slot].push(at(toTable.end), at(stored));
-      ticks[zone.roller].push(at(toBuffer.end), at(outfeed.end));
+      const start = pickup[i].start + (zone.incoming ? 0 : cycle);
+      ticks[slot].push(at(start + stored), at(start + dropoff.end));
     });
   }
 }
 
 export function centerChapter(kind: number) {
   const { roller, stackers, offset } = centerZones[0];
+  const start = pickup[0].start - offset;
   switch (kind) {
     case 4:
-      return { slot: roller, tick: shuttlePeriod - offset - 15 };
+      return { slot: roller, tick: cycle - offset - 15 };
     case 5:
-      return { slot: stackers[0], tick: stored - 36 - offset };
+      return { slot: stackers[0], tick: start + stored - 36 };
     case 6:
       return { slot: roller, tick: rollerCharge.start - 15 - offset };
     case 7:
-      return { slot: roller, tick: outfeed.start - 18 - offset };
+      return {
+        slot: centerZones[2].roller,
+        tick: shipDelay + shipping[0].sink.start - 18 - centerZones[2].offset,
+      };
     case 8:
-      return { slot: stackers[0], tick: picked - 33 - offset };
+      return { slot: stackers[0], tick: start + picked - 33 };
   }
 }
 
-// Opportunity charging replaces only the small amount used during a tour.
-// The value is a demo gauge, continuous across the recording boundary.
+// A demo gauge that remains continuous across the loop seam.
 function battery(
   slot: number,
   t: number,
-  cycle: number,
+  duration: number,
   { start, end }: Dwell,
 ) {
   const base = 43 + ((slot * 13) % 44);
-  const spent = (t - end + cycle) % cycle;
+  const spent = (t - end + duration) % duration;
   return (
     base +
     (t >= start && t < end
       ? (t - start) / (end - start)
-      : 1 - spent / (cycle - end + start)) *
+      : 1 - spent / (duration - end + start)) *
       0.35
   );
 }
 
 function shuttle(frame: CenterFrame, zone: CenterZone, t: number) {
-  const slot = zone.roller;
-  const r = frame.robots[slot];
-  const loaded =
-    (t >= infeed.end && t < toBuffer.start) ||
-    (t >= fromBuffer.end && t < outfeed.start);
-  let phase: Handling["phase"] = loaded ? "carry" : "empty";
-  if (during(t, infeed) || during(t, fromBuffer)) phase = "pick";
-  else if (during(t, toBuffer) || during(t, outfeed)) phase = "place";
-  else if (during(t, rollerCharge)) phase = "charge";
-  frame.handling[slot] = {
-    model: "roller",
-    zone: zone.index,
-    height: rollerHeight,
-    reach: 0,
-    loaded,
-    battery: battery(slot, t, shuttlePeriod, rollerCharge),
-    phase,
-  };
-  function line(x: number, y: number) {
+  const slot = zone.roller,
+    r = frame.robots[slot];
+  let phase: Handling["phase"] = during(t, rollerCharge) ? "charge" : "empty";
+  function parcel(x: number, y: number) {
     const [u, v] = zone.cell(x, y);
     frame.parcels.push({ x: u, y: v, height: rollerHeight });
   }
-  // Pitched cartons enter and leave under scanner hoods. Their positions
-  // depend only on the sample time, including boxes from adjacent cycles.
-  const transit = 760;
-  for (let ahead = shuttlePeriod - t; ahead <= transit; ahead += shuttlePeriod)
-    line(beltStart + ((beltEnd - beltStart) * ahead) / transit, inbound);
-  for (
-    let age = (t - outfeed.end + shuttlePeriod) % shuttlePeriod;
-    age <= transit;
-    age += shuttlePeriod
-  )
-    line(beltStart + ((beltEnd - beltStart) * age) / transit, outbound);
-  if (loaded) frame.parcels.push({ x: r.x, y: r.y, height: rollerHeight });
-  if (during(t, infeed))
-    line(beltStart - ease(t, infeed.start, infeed.end), inbound);
-  if (t >= toBuffer.start && t < fromTable.start)
-    line(6 - ease(t, toBuffer.start, toBuffer.end), inbound);
-  if (t >= toTable.end && t < fromBuffer.end)
-    line(5 + ease(t, fromBuffer.start, fromBuffer.end), outbound);
-  if (during(t, outfeed))
-    line(11 + ease(t, outfeed.start, outfeed.end), outbound);
+  for (const [i, { tip, door, row, table }] of lines.entries()) {
+    const { source, sink } = (zone.incoming ? receiving : shipping)[i];
+    // A case can enter or leave the simulation only beyond a perimeter
+    // door. Follow the two legs of the line, including adjacent cycles.
+    const run = door - tip;
+    const length = run + row - outside;
+    const ticksPerMetre = 56;
+    const transit = length * ticksPerMetre;
+    const age = zone.incoming
+      ? (source.start - t + cycle) % cycle
+      : (t - sink.end + cycle) % cycle;
+    for (let elapsed = age; elapsed <= transit; elapsed += cycle) {
+      if (zone.incoming && elapsed === 0) continue;
+      const distance = elapsed / ticksPerMetre;
+      parcel(tip + Math.min(distance, run), row - Math.max(0, distance - run));
+    }
+    if (during(t, source)) {
+      phase = "pick";
+      const k = ease(t, source.start, source.end);
+      if (zone.incoming) parcel(tip - k, row);
+      else parcel(table + k, tableY);
+    } else if (t >= source.end && t < sink.start) {
+      phase = "carry";
+      frame.parcels.push({ x: r.x, y: r.y, height: rollerHeight });
+    } else if (during(t, sink)) {
+      phase = "place";
+      const k = ease(t, sink.start, sink.end);
+      if (zone.incoming) parcel(table + 1 - k, tableY);
+      else parcel(tip - 1 + k, row);
+    }
+    if (zone.incoming) {
+      if (t >= sink.end && t < pickup[i].start) parcel(table, tableY);
+    } else {
+      const ready = (pickup[i].start + dropoff.end - shipDelay) % cycle;
+      if ((t - ready + cycle) % cycle < (source.start - ready + cycle) % cycle)
+        parcel(table, tableY);
+    }
+  }
+  frame.handling[slot] = {
+    model: "roller",
+    travelYaw: travelYaw(zone, routes[zone.index].shuttle, t),
+    zone: zone.index,
+    height: rollerHeight,
+    reach: 0,
+    loaded: phase === "carry",
+    battery: battery(slot, t, cycle, rollerCharge),
+    phase,
+  };
 }
 
 function stacker(frame: CenterFrame, zone: CenterZone, i: number, t: number) {
   const slot = zone.stackers[i],
     r = frame.robots[slot];
   const put = zone.bays[i],
-    pick = zone.bays[1 - i];
-  const storing = t < 505;
-  const bay = storing ? put : pick;
-  // Each lift has a 5.8 s rise and descent. Only extend after the
-  // carriage has stopped at the target beam, never while travelling.
-  const start = storing ? storeStart : pickStart;
-  const step = t - start;
+    pick = centerZones[zone.index ^ 2].bays[i];
+  const storing = t < pickStart,
+    bay = storing ? put : pick;
+  const step = t - (storing ? storeStart : pickStart);
   const height =
     rollerHeight +
     (shelfHeight(bay.level) - rollerHeight) *
       (ease(step, 0, riseTime) - ease(step, transfer + forkTime, service));
   const reach =
     ease(step, riseTime, transfer) - ease(step, transfer, transfer + forkTime);
-  const loaded = (t >= fromTable.end && t < stored) || t >= picked;
+  const loaded =
+    (t >= fromTable.end && t < stored) || (t >= picked && t < dropoff.start);
   const serving = step >= 0 && step < service;
   let phase: Handling["phase"] = loaded ? "carry" : "empty";
-  if (during(t, toTable)) phase = "place";
+  if (during(t, fromTable)) phase = "pick";
+  else if (during(t, dropoff)) phase = "place";
   else if (during(t, liftCharge)) phase = "charge";
-  else if (during(t, fromTable)) phase = "pick";
   else if (serving) {
     if (step < riseTime || step >= transfer + forkTime) phase = "lift";
     else phase = storing ? "place" : "pick";
   }
   frame.handling[slot] = {
     model: "stacker",
-    zone: zone.index,
+    travelYaw: travelYaw(
+      centerZones[zone.index % 2],
+      routes[zone.index].stackers[i],
+      t,
+    ),
+    zone: zone.index % 2,
     height,
     reach,
     loaded,
@@ -321,28 +426,41 @@ function stacker(frame: CenterFrame, zone: CenterZone, i: number, t: number) {
     phase,
   };
   let shift: number | undefined;
-  if (during(t, toTable)) shift = ease(t, toTable.start, toTable.end);
-  else if (during(t, fromTable))
-    shift = 1 - ease(t, fromTable.start, fromTable.end);
+  if (during(t, fromTable)) shift = 1 - ease(t, fromTable.start, fromTable.end);
+  else if (during(t, dropoff)) shift = ease(t, dropoff.start, dropoff.end);
   else if (loaded) shift = -reach;
   if (shift !== undefined)
     frame.parcels.push({ x: r.x + zone.sx * shift, y: r.y, height });
-  // At full extension the case changes support. The other stacker picks
-  // it up half a cycle later, including on the far side of the time seam.
-  if (t >= stored || t < picked - shuttlePeriod) {
+  if (t >= stored && t < picked + cycle) {
     const [x, y] = zone.cell(put.x, put.y);
     frame.parcels.push({ x, y, height: shelfHeight(put.level) });
   }
 }
 
 export function centerFrame(frame: TrainingFrame): CenterFrame {
-  const view: CenterFrame = { ...frame, parcels: [], handling: [] };
+  const view: CenterFrame = {
+    ...frame,
+    parcels: [],
+    handling: [],
+    dockSlots: [],
+  };
   for (const zone of centerZones) {
     const t = frame.tick + zone.offset;
-    shuttle(view, zone, t % shuttlePeriod);
+    shuttle(view, zone, (frame.tick + shuttleOffset(zone)) % cycle);
     zone.stackers.forEach((_, i) =>
-      stacker(view, zone, i, (t + i * shuttlePeriod) % period),
+      stacker(view, zone, i, liftTime(zone, i, t)),
     );
   }
+  // Low-lift units use flush inductive pads while turning in place at an
+  // empty corner of the recorded route. Never reroute the recording.
+  view.dockSlots = chargers.map((c) =>
+    view.robots.findIndex((r, slot) => {
+      if (r.x !== c.x || r.y !== c.dockY) return false;
+      const unit = view.handling[slot];
+      return unit
+        ? unit.model === c.model && unit.phase === "charge"
+        : c.model === "low" && !view.cargo?.some((p) => p[5] === slot);
+    }),
+  );
   return view;
 }
