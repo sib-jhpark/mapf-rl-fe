@@ -1,3 +1,4 @@
+import { drawFleetOverlays, drawNodeHighlights } from "./drawMapOverlays.ts";
 import { MapGuide } from "./MapGuide.tsx";
 import { drawMapNode } from "./drawMapNode.ts";
 import { useCanvasRendering } from "./useCanvasRendering.ts";
@@ -31,7 +32,6 @@ import {
   X,
   Copy,
   Check,
-  Layers,
   Boxes,
 } from "lucide-react";
 import {
@@ -39,7 +39,6 @@ import {
   worldToScreen,
   cellToNodeId,
   cellToWorld,
-  worldToCell,
   yawToScreenRotationDegrees,
   formatCoordinates,
   type GridCell,
@@ -47,7 +46,6 @@ import {
 import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 import type { Robot } from "../../domain/robot/types.ts";
 import { copyToClipboard } from "../../utils/ids/ids.ts";
-import { formatDistanceMeters } from "../../utils/units/units.ts";
 import { MapCanvasHeader } from "./MapCanvasHeader.tsx";
 
 export interface FastMapCanvasProps {
@@ -134,9 +132,6 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
     () => map?.origin || { xMeters: 0, yMeters: 0 },
     [map?.origin],
   );
-
-  const worldWidth = widthCells * resolution;
-  const worldHeight = heightCells * resolution;
 
   const baseWidth = 960;
   const baseHeight = (heightCells / widthCells) * baseWidth;
@@ -365,69 +360,15 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
     const viewBottom = (rect.height - pan.y) / zoom;
 
     // 2. Hovered Cell Focus Indicator
-    if (hoverCoord) {
-      const hx = (hoverCoord.cell.column / widthCells) * baseWidth;
-      const hy =
-        ((heightCells - 1 - hoverCoord.cell.row) / heightCells) * baseHeight;
-      ctx.save();
-      ctx.fillStyle = isDark
-        ? "rgba(41, 151, 255, 0.16)"
-        : "rgba(0, 113, 227, 0.12)";
-      ctx.beginPath();
-      ctx.roundRect(hx + 1, hy + 1, cellW - 2, cellH - 2, 5);
-      ctx.fill();
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = isDark ? "#2997FF" : "#0071E3";
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // 3. Selected Node Focus Halo
-    if (topology) {
-      ctx.save();
-      for (const [index, id] of robotPlacementNodeIds.entries()) {
-        const node = topology.nodeMap.get(id);
-        if (!node) continue;
-        const nx = node.column * cellW;
-        const ny = (heightCells - 1 - node.row) * cellH;
-        ctx.fillStyle = "rgba(0, 113, 227, 0.3)";
-        ctx.strokeStyle = "#0071E3";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.roundRect(nx + 1, ny + 1, cellW - 2, cellH - 2, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#0071E3";
-        ctx.font = `bold ${Math.max(8, Math.min(14, cellW * 0.4))}px sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(String(index + 1), nx + cellW / 2, ny + cellH / 2);
-      }
-      ctx.restore();
-    }
-    if (selectedNodeId !== null && topology) {
-      const node = topology.nodeMap.get(selectedNodeId);
-      if (node) {
-        const nx = node.column * cellW;
-        const ny = (heightCells - 1 - node.row) * cellH;
-        const ui = getNodeTypeUiMeta(node.type);
-
-        ctx.save();
-        ctx.fillStyle = ui.glowColor;
-        ctx.globalAlpha = 0.25;
-        ctx.beginPath();
-        ctx.roundRect(nx, ny, cellW, cellH, 7);
-        ctx.fill();
-
-        ctx.globalAlpha = 1.0;
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = ui.strokeColor;
-        ctx.stroke();
-        ctx.restore();
-      }
-    }
-
-    // 4. Observed movement trail, displayed as a dashed line.
+    const canvasView = { baseWidth, baseHeight, mapDim, isDark };
+    drawNodeHighlights(ctx, {
+      ...canvasView,
+      hoverCell: hoverCoord?.cell,
+      topology,
+      robotPlacementNodeIds,
+      selectedNodeId,
+      glow: false,
+    });
     if (selectedPlannedRoute) {
       drawPlannedRoute(
         ctx,
@@ -440,93 +381,26 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
       );
     }
 
-    if (showTrails) {
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.setLineDash([6 / zoom, 4 / zoom]);
-      for (const [robotId, trail] of robotTrails.current) {
-        if (trail.points.length < 2) continue;
-        const selected = robotId === selectedRobotId;
-        ctx.strokeStyle = isDark ? "#64D2FF" : "#0071E3";
-        ctx.globalAlpha = selected ? 1 : 0.65;
-        ctx.lineWidth = (selected ? 3 : 2) / zoom;
-        ctx.beginPath();
-        trail.points.forEach((point, index) => {
-          const screen = worldToScreen(point, mapDim, baseWidth, baseHeight);
-          if (index === 0) ctx.moveTo(screen.x, screen.y);
-          else ctx.lineTo(screen.x, screen.y);
-        });
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // 5. Active Order Goals (Target Reticle)
+    drawFleetOverlays(ctx, {
+      ...canvasView,
+      zoom,
+      robots,
+      orders,
+      map,
+      selectedRobotId,
+      trails: showTrails ? robotTrails.current : undefined,
+      showGoals,
+      viewLeft,
+      viewRight,
+      viewTop,
+      viewBottom,
+    });
     const cellMin = Math.min(cellW, cellH);
     const isCompactFleet = cellMin < 22;
     const robotRadius = cellMin * 0.38;
     const haloRadius = robotRadius * 1.6;
     const arrowTip = robotRadius * 0.72;
     const arrowBase = robotRadius * 0.36;
-
-    if ((showGoals || selectedRobotId) && orders.length > 0) {
-      ctx.save();
-      const goals = robots.flatMap((robot) => {
-        const order = findRobotOrder(robot, orders, map?.mapId, map?.revision);
-        return (
-          order?.assignments.filter((assign) => assign.robotId === robot.id) ??
-          []
-        );
-      });
-      goals.sort(
-        (a, b) =>
-          Number(a.robotId === selectedRobotId) -
-          Number(b.robotId === selectedRobotId),
-      );
-      for (const assign of goals) {
-        if (!showGoals && assign.robotId !== selectedRobotId) continue;
-        const gx = (assign.goalColumn + 0.5) * cellW;
-        const gy = (heightCells - 1 - assign.goalRow + 0.5) * cellH;
-
-        if (
-          gx < viewLeft - 30 ||
-          gx > viewRight + 30 ||
-          gy < viewTop - 30 ||
-          gy > viewBottom + 30
-        ) {
-          continue;
-        }
-
-        const isAssignedToSelected = assign.robotId === selectedRobotId;
-        const goalR = isAssignedToSelected ? cellMin * 0.55 : cellMin * 0.4;
-
-        ctx.beginPath();
-        ctx.arc(gx, gy, goalR, 0, Math.PI * 2);
-        ctx.fillStyle = isAssignedToSelected
-          ? selectionFill(isDark)
-          : "rgba(0, 113, 227, 0.08)";
-        ctx.fill();
-        ctx.strokeStyle = isAssignedToSelected
-          ? selectionColor(isDark)
-          : isDark
-            ? "#2997FF"
-            : "#0071E3";
-        ctx.lineWidth = isAssignedToSelected ? 3 : 1.2;
-        ctx.setLineDash(isAssignedToSelected ? [] : [4, 3]);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(gx, gy, Math.max(2, cellMin * 0.1), 0, Math.PI * 2);
-        ctx.fillStyle = isAssignedToSelected
-          ? selectionColor(isDark)
-          : isDark
-            ? "#2997FF"
-            : "#0071E3";
-        ctx.fill();
-      }
-      ctx.restore();
-    }
 
     ctx.save();
     for (const robot of robots) {
@@ -974,26 +848,6 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
 
   const handleResetView = () => {
     fitViewToContainer();
-  };
-
-  const handleFocusSelected = () => {
-    const selected = robots.find((r) => r.id === selectedRobotId);
-    if (!selected || !canvasRef.current) return;
-
-    const rect = canvasRef.current.getBoundingClientRect();
-    const pos = worldToScreen(
-      { x: selected.pose.xMeters, y: selected.pose.yMeters },
-      mapDim,
-      baseWidth,
-      baseHeight,
-    );
-
-    const targetZoom = 2.0;
-    setZoom(targetZoom);
-    setPan({
-      x: rect.width / 2 - pos.x * targetZoom,
-      y: rect.height / 2 - pos.y * targetZoom,
-    });
   };
 
   const handleCopyNodeId = async (id: number) => {
