@@ -1,3 +1,4 @@
+import { TrainingPanel } from "../components/training/TrainingPanel.tsx";
 import React, { useState } from "react";
 import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
@@ -356,6 +357,7 @@ export const ScenariosPage: React.FC = () => {
 /* 3. PoliciesPage: RL Policy Weights & Package Rollout Matrix                */
 /* -------------------------------------------------------------------------- */
 export const PoliciesPage: React.FC = () => {
+  const ko = useAppConfig().language === "ko";
   const policies = [
     {
       id: "rl-cardinal-ppo/0.4.2",
@@ -382,31 +384,12 @@ export const PoliciesPage: React.FC = () => {
   ];
 
   return (
-    <div className="w-full max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-5 sm:py-8 space-y-5 sm:space-y-6 animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-[#0071E3]/10 dark:bg-[#2997FF]/15 flex items-center justify-center text-[#0071E3] dark:text-[#2997FF]">
-              <Cpu className="w-4 h-4" />
-            </div>
-            <h2 className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight">
-              RL Policy Package & Rollout Control
-            </h2>
-          </div>
-          <p className="text-xs text-[#86868B] mt-1">
-            Active neural network policy checkpoints, inference benchmarks, and
-            safe canary deployments
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <button className="px-4 py-2 rounded-full bg-[#0071E3] dark:bg-[#2997FF] text-white text-xs font-semibold hover:opacity-90 transition-opacity flex items-center gap-1.5 shadow-sm cursor-pointer">
-            <Plus className="w-3.5 h-3.5" />
-            <span>Deploy New Policy</span>
-          </button>
-        </div>
-      </div>
+    <div className="w-full max-w-none px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6 animate-fade-in">
+      <TrainingPanel />
+      <h2 className="flex items-center gap-2 font-bold">
+        <Cpu className="w-4 h-4" />
+        {ko ? "정책 패키지 예시 · 데모 데이터" : "Policy packages · demo data"}
+      </h2>
 
       {/* Policies List */}
       <div className="space-y-4">
@@ -434,11 +417,17 @@ export const PoliciesPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <button className="px-3 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium text-[#1D1D1F] dark:text-[#F5F5F7] hover:bg-black/5 dark:hover:bg-white/5 transition-colors">
+                <button
+                  disabled
+                  className="px-3 py-1.5 rounded-full border border-black/[0.08] dark:border-white/[0.1] text-xs font-medium opacity-50"
+                >
                   Inspect Checkpoint
                 </button>
                 {p.status !== "ACTIVE" && (
-                  <button className="px-3 py-1.5 rounded-full bg-[#0071E3] dark:bg-[#2997FF] text-white text-xs font-semibold hover:opacity-90 transition-opacity">
+                  <button
+                    disabled
+                    className="px-3 py-1.5 rounded-full bg-[#0071E3] dark:bg-[#2997FF] text-white text-xs font-semibold opacity-50"
+                  >
                     Promote to Active
                   </button>
                 )}

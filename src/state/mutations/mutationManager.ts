@@ -24,9 +24,18 @@ import {
 export type MutationListener = (mutations: PendingMutation[]) => void;
 
 export class MutationManager {
+  private mapGeneration: number | null = null;
   private mutations: Map<string, PendingMutation> = new Map();
   private inFlightDigests: Set<string> = new Set();
   private listeners: Set<MutationListener> = new Set();
+
+  setMapGeneration(generation: number | null): void {
+    if (generation === this.mapGeneration) return;
+    this.mapGeneration = generation;
+    this.mutations.clear();
+    this.inFlightDigests.clear();
+    this.notify();
+  }
 
   /**
    * Subscribes a listener to pending mutation state updates.
@@ -80,9 +89,16 @@ export class MutationManager {
 
     const requestId = forcedRequestId || generateUuidV4();
     const existing = this.mutations.get(requestId);
+    if (
+      forcedRequestId &&
+      (!existing || existing.mapGeneration !== this.mapGeneration)
+    ) {
+      throw new Error("맵이 변경되어 이전 요청을 재시도할 수 없습니다.");
+    }
 
     const mutation: PendingMutation<TPayload> = {
       requestId,
+      mapGeneration: this.mapGeneration,
       operation,
       state: "submitting",
       payload,
@@ -193,6 +209,21 @@ export class MutationManager {
       if (mut.state !== "uncertain" && mut.state !== "submitting") continue;
 
       if (mut.operation === "CREATE_ORDER") {
+        const queued = snapshot.queueTasks?.find(
+          (task) => task.requestId === requestId,
+        );
+        if (queued) {
+          mut.state = "confirmed";
+          mut.outcome = {
+            status: "CONFIRMED",
+            entityId: queued.waveId ?? queued.taskId,
+            entityVersion: queued.entityVersion,
+          };
+          mut.error = undefined;
+          this.inFlightDigests.delete(mut.payloadDigest);
+          changed = true;
+          continue;
+        }
         const payload = mut.payload as unknown as CreateOrderRequest;
         // Check if an order with matching assignments exists
         const matched = snapshot.orders.find((o) => {
@@ -220,6 +251,21 @@ export class MutationManager {
             entityId: matched.id,
             entityVersion: matched.entityVersion,
             orderUpdateId: matched.orderUpdateId,
+          };
+          mut.error = undefined;
+          this.inFlightDigests.delete(mut.payloadDigest);
+          changed = true;
+        }
+      } else if (mut.operation === "CANCEL_QUEUE_TASK") {
+        const task = snapshot.queueTasks?.find(
+          (task) => task.taskId === mut.targetEntityId,
+        );
+        if (task && ["Cancelling", "Cancelled"].includes(task.state)) {
+          mut.state = "confirmed";
+          mut.outcome = {
+            status: "CONFIRMED",
+            entityId: task.taskId,
+            entityVersion: task.entityVersion,
           };
           mut.error = undefined;
           this.inFlightDigests.delete(mut.payloadDigest);

@@ -1,3 +1,4 @@
+import { findRobotOrder } from "./mapRobotDisplay.ts";
 import { NodeMoveConfirmation } from "./NodeMoveConfirmation.tsx";
 import React, { useState, useMemo } from "react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
@@ -133,6 +134,8 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
     snapshot,
     selectedRobotId,
     setSelectedRobotId,
+    robotPlacementActive,
+    robotPlacementNodeIds,
     selectedNodeId,
     setSelectedNodeId,
     clickNode,
@@ -623,10 +626,11 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                     origin,
                   );
 
-                  const assignedOrder = orders.find(
-                    (o) =>
-                      o.id === robot.currentOrderId ||
-                      o.assignments.some((a) => a.robotId === robot.id),
+                  const assignedOrder = findRobotOrder(
+                    robot,
+                    orders,
+                    map?.mapId,
+                    map?.revision,
                   );
 
                   const goal = assignedOrder?.assignments.find(
@@ -639,7 +643,9 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                   return (
                     <tr
                       key={`a11y-robot-${robot.id}`}
-                      onClick={() => setSelectedRobotId(robot.id)}
+                      onClick={() =>
+                        setSelectedRobotId(isSelected ? null : robot.id)
+                      }
                       className={`transition-colors cursor-pointer group ${
                         isSelected
                           ? "bg-[#0071E3]/10 dark:bg-[#2997FF]/15 font-medium"
@@ -869,7 +875,9 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                 </tr>
               ) : (
                 filteredAndSortedNodes.map((node) => {
-                  const isSelected = selectedNodeId === node.id;
+                  const isSelected =
+                    selectedNodeId === node.id ||
+                    robotPlacementNodeIds.includes(node.id);
                   const uiMeta = getNodeTypeUiMeta(node.type);
                   const outgoing =
                     topology?.nodeOutgoingEdges.get(node.id) || [];
@@ -887,6 +895,14 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                       robotCell.row === node.row
                     );
                   });
+
+                  const bufferOwner = robots.find(
+                    (r) =>
+                      r.bufferState?.mapId === map?.mapId &&
+                      r.bufferState?.mapRevision === map?.revision &&
+                      r.bufferState?.buffer?.column === node.column &&
+                      r.bufferState?.buffer?.row === node.row,
+                  );
 
                   return (
                     <tr
@@ -917,6 +933,14 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                         <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
                           {node.name}
                         </span>{" "}
+                        {bufferOwner && (
+                          <span className="text-xs text-violet-600 dark:text-violet-400">
+                            {bufferOwner.bufferState?.bufferOccupied
+                              ? "버퍼 점유"
+                              : "버퍼 예약"}
+                            : {bufferOwner.id}
+                          </span>
+                        )}
                         <span className="text-[11px] text-[#86868B]">
                           ({node.zone})
                         </span>
@@ -974,7 +998,17 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
                               : "bg-[#F5F5F7] dark:bg-[#2C2C2E] hover:bg-[#0071E3] dark:hover:text-white text-[#1D1D1F] dark:text-[#F5F5F7]"
                           }`}
                         >
-                          {isSelected ? "Inspecting" : "Inspect"}
+                          {robotPlacementActive
+                            ? robotPlacementNodeIds.includes(node.id)
+                              ? language === "ko"
+                                ? "선택 해제"
+                                : "Deselect"
+                              : language === "ko"
+                                ? "시작 위치 선택"
+                                : "Select start"
+                            : isSelected
+                              ? "Inspecting"
+                              : "Inspect"}
                         </button>
                         {isSelected && (
                           <div

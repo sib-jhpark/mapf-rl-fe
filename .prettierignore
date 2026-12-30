@@ -4,3 +4,14 @@ docs
 AGENTS.md
 src/contracts/generated.ts
 src/contracts/contracts.lock.json
+
+src/contracts/provisioning.generated.ts
+
+src/contracts/queue.generated.ts
+
+src/contracts/buffer.generated.ts
+src/contracts/fixtures/warehouse-mega-map.json
+
+# Compact generated Rust recording and the verbatim Core contract example
+public/models/preview-24.json
+src/contracts/fixtures/live-training.example.json
