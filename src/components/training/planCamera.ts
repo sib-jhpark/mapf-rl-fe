@@ -9,7 +9,6 @@ export type PlanLayers = { labels: boolean; goals: boolean; trails: boolean };
 export type PlanOptions = PlanLayers & {
   control: boolean;
   ko: boolean;
-  overlay?: boolean;
   node?: PlanNode;
   dark: boolean;
   clip?: Trajectory;
@@ -27,7 +26,7 @@ const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, n));
 
 // Store the centre in north-up map pixels (one pixel per metre), independent
-// of the canvas, HUD insets and backing-store pixel ratio.
+// of the canvas size and backing-store pixel ratio.
 export class PlanCamera {
   zoom = 1;
   private center: Point = { x: 0, y: 0 };

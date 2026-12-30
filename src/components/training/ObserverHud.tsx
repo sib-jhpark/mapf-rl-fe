@@ -109,6 +109,13 @@ export function ObserverHud(props: HudProps) {
   const drawer = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [panel, setPanel] = useState<"fleet" | "settings" | null>(null);
+  const [hudInput, setHudInput] = useState<"mouse" | "keyboard" | "touch">(
+    () => (window.matchMedia("(hover: none)").matches ? "touch" : "mouse"),
+  );
+  // Focus can stay on a map control after the pointer leaves the map.
+  function pointerInput(event: React.PointerEvent) {
+    setHudInput(event.pointerType === "touch" ? "touch" : "mouse");
+  }
   const [narrow, setNarrow] = useState(
     () => window.matchMedia("(max-width: 899px), (max-height: 600px)").matches,
   );
@@ -151,6 +158,13 @@ export function ObserverHud(props: HudProps) {
     overview = ko ? "전체 지도" : "Overview";
   const hide = ko ? "HUD 숨기기 (H)" : "Hide HUD (H)";
   const show = ko ? "HUD 표시 (H)" : "Show HUD (H)";
+  const hudAction = clean
+    ? ko
+      ? "지도만 보기 종료"
+      : "Exit map-only view"
+    : props.overlay
+      ? hide
+      : show;
   const fleet = ko ? "로봇 목록" : "Robot list",
     settings = ko ? "화면 설정" : "Display settings";
   const full = expanded
@@ -171,8 +185,8 @@ export function ObserverHud(props: HudProps) {
   ).length;
   function toggleHud() {
     setPanel(null);
-    setClean(!clean);
-    root.current?.focus({ preventScroll: true });
+    if (clean) setClean(false);
+    else props.toggleOverlay();
   }
   useLayoutEffect(() => {
     if (!panel) return;
@@ -359,11 +373,15 @@ export function ObserverHud(props: HudProps) {
                 </button>
               )}
               <button
-                title={clean ? show : hide}
-                aria-label={clean ? show : hide}
+                title={hudAction}
+                aria-label={hudAction}
                 onClick={toggleHud}
               >
-                {clean ? <Eye size={15} /> : <EyeOff size={15} />}
+                {clean || !props.overlay ? (
+                  <Eye size={15} />
+                ) : (
+                  <EyeOff size={15} />
+                )}
               </button>
               <button
                 title={full}
@@ -374,39 +392,51 @@ export function ObserverHud(props: HudProps) {
               </button>
             </div>
           </div>
-          <div className="oh-field">
+          <div
+            className="oh-field"
+            data-hud-input={hudInput}
+            onPointerEnter={pointerInput}
+            onPointerLeave={pointerInput}
+            onPointerDownCapture={pointerInput}
+            onFocusCapture={(event) => {
+              if (event.target.matches(":focus-visible"))
+                setHudInput("keyboard");
+            }}
+            onKeyDownCapture={() => setHudInput("keyboard")}
+          >
             {props.surface}
-            {!clean && !props.overlay && frame && (
-              <div className="control-indicator">
-                {props.transport.fps > 0 &&
-                  !props.transport.stopped &&
-                  clip && <b>{props.transport.fps} FPS</b>}
-                <span>{count} AMR</span>
-                {mode === "3D" ? (
-                  <button
-                    title={lowTitle + " (C)"}
-                    aria-pressed={props.low}
-                    onClick={props.toggleLow}
-                  >
-                    <Camera size={13} /> {lowTitle}
-                  </button>
-                ) : (
-                  <span>{props.plan.zoom}%</span>
-                )}
-                {(!rail || narrow) && (
-                  <button
-                    onClick={() => {
-                      setRailTab("fleet");
-                      setRail(true);
-                    }}
-                  >
-                    AMR {number(slot + 1)} · {ko ? "상세" : "Details"}
-                  </button>
-                )}
+            {!clean && frame && (
+              <div className="control-readouts">
+                {center && mode === "control" && <ModelLegend ko={ko} />}
+                <div className="control-indicator">
+                  {props.transport.fps > 0 &&
+                    !props.transport.stopped &&
+                    clip && <b>{props.transport.fps} FPS</b>}
+                  <span className="control-count">{count} AMR</span>
+                  {mode === "3D" ? (
+                    <button
+                      title={lowTitle + " (C)"}
+                      aria-pressed={props.low}
+                      onClick={props.toggleLow}
+                    >
+                      <Camera size={13} /> {lowTitle}
+                    </button>
+                  ) : (
+                    <span>{props.plan.zoom}%</span>
+                  )}
+                  {!props.overlay && (!rail || narrow) && (
+                    <button
+                      className="control-detail"
+                      onClick={() => {
+                        setRailTab("fleet");
+                        setRail(true);
+                      }}
+                    >
+                      AMR {number(slot + 1)} · {ko ? "상세" : "Details"}
+                    </button>
+                  )}
+                </div>
               </div>
-            )}
-            {!clean && !props.overlay && center && mode === "control" && (
-              <ModelLegend ko={ko} />
             )}
             {!clean && props.overlay && frame && row && robot && (
               <div className="oh-overlay">
@@ -570,6 +600,14 @@ export function ObserverHud(props: HudProps) {
                       onClick={props.toggleOverlay}
                     >
                       <Layers size={16} /> {ko ? "시연 HUD" : "Demo HUD"}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPanel(null);
+                        setClean(true);
+                      }}
+                    >
+                      <EyeOff size={16} /> {ko ? "지도만 보기" : "Map only"}
                     </button>
                     {mode === "3D" && (
                       <button

@@ -3,7 +3,7 @@ import {
   maxTrainingCells,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
+import type { CameraOptions, Display } from "./playback.ts";
 import { trainingBounds, planPoint, labYaw } from "./geometry.ts";
 import { paintLoops, previewGeometry } from "./previewLanes.ts";
 import { isCenterFrame } from "./centerDemo.ts";
@@ -77,12 +77,7 @@ export function openPlan(
   let anchor:
     | { x: number; y: number; scale: number; w: number; h: number }
     | undefined;
-  let inset = overviewInset(canvas);
-  let overlay = false;
-  const resize = new ResizeObserver(() => {
-    inset = overviewInset(canvas);
-    requestDraw();
-  });
+  const resize = new ResizeObserver(requestDraw);
   resize.observe(canvas);
   signal.addEventListener("abort", () => resize.disconnect(), { once: true });
   const camera = new PlanCamera();
@@ -426,35 +421,16 @@ export function openPlan(
         : "#c6d2df";
     ctx.fillRect(0, 0, w, h);
     const r = frame.robots[slot];
-    // The short landscape layout places both HUD stacks at the sides.
-    // In portrait the camera controls sit just above the minimap.
-    const reserve = !!plan.overlay && !clean;
-    if (overlay !== reserve) {
-      overlay = reserve;
-      inset = overviewInset(canvas);
-    }
-    const fullHeight = !overlay || follow || inset > 0;
-    const compact = w >= 540 && h < 300;
-    const upper = fullHeight ? 0 : compact ? 34 : w < 640 ? 40 : 56;
-    const lower = fullHeight
-      ? 0
-      : compact
-        ? 58
-        : w < 640
-          ? 136
-          : Math.min(140, h * 0.16);
     const centerView = isCenterFrame(frame) ? frame : undefined;
     interactive = control && !clean;
     isCenter = !!centerView;
     selectedNode = interactive ? plan.node : undefined;
-    const padding = overlay ? inset : 0;
     const margin = centerView ? -outside : 0;
     const fit = Math.max(
       0.0001,
       Math.min(
-        Math.max(1, w - (padding ? 2 * padding : 26)) /
-          (bounds.widthCells + 0.25),
-        Math.max(1, h - upper - lower - (overlay || clean ? 18 : 38)) /
+        Math.max(1, w - 26) / (bounds.widthCells + 0.25),
+        Math.max(1, h - 18) /
           (bounds.heightCells +
             (centerView ? 1.75 : frame.conveyors ? 1.1 : 0.25)),
       ),
@@ -462,7 +438,7 @@ export function openPlan(
     camera.configure(
       {
         cx: w / 2,
-        cy: (h + upper - lower - (!overlay && !clean ? 16 : 0)) / 2,
+        cy: h / 2,
         fit,
         width: bounds.widthCells,
         height: bounds.heightCells,

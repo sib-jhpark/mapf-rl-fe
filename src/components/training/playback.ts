@@ -30,14 +30,6 @@ export type Display = {
   zoom?: (factor: number) => void;
 };
 
-// Read once on resize. The landscape CSS owns the space reserved for its
-// side controls, so both cameras fit the same unobstructed part of the map.
-export function overviewInset(canvas: HTMLCanvasElement) {
-  return (
-    parseFloat(getComputedStyle(canvas).getPropertyValue("--overview-inset")) ||
-    0
-  );
-}
 // Choose the nearest eligible refresh even when rAF timestamps jitter by
 // a few milliseconds. Keep the phase anchored across ordinary frames. Drop
 // missed deadlines on a stall instead of drawing a burst to catch up.

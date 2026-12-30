@@ -115,7 +115,7 @@ export function MapGuide({
   return (
     <div
       ref={root}
-      className={`pointer-events-none absolute bottom-2.5 z-10 flex max-w-[calc(100%-20px)] flex-col gap-1.5 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] ${topology ? "right-2 top-1 items-end" : "left-2.5 top-2.5 items-start"}`}
+      className={`map-guide pointer-events-none absolute bottom-2.5 z-10 flex max-w-[calc(100%-20px)] flex-col gap-1.5 text-xs text-[#1D1D1F] dark:text-[#F5F5F7] ${topology ? "right-2 top-1 items-end" : "left-2.5 top-2.5 items-start"}`}
       onKeyDown={(e) => {
         if (open && e.key === "Escape") {
           e.stopPropagation();
@@ -131,7 +131,7 @@ export function MapGuide({
         onClick={() => setOpen(!open)}
       >
         <Icon size={14} />
-        {language === "ko" ? "지도 가이드" : "Map guide"}
+        <span>{language === "ko" ? "지도 가이드" : "Map guide"}</span>
       </button>
       {open ? (
         <div

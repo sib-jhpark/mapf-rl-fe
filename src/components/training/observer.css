@@ -25,7 +25,25 @@ html:has(.amr-hud) {
 .oh-overlay {
   --pad: clamp(12px, 1.5vw, 26px);
   --mini: clamp(176px, 16cqw, 280px);
+  --glass: color-mix(in srgb, var(--card) 70%, transparent);
+  --muted: color-mix(in srgb, var(--paper) 78%, var(--card));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  padding: var(--pad);
+  padding-left: calc(var(--mini) + 2 * var(--pad));
   color: var(--paper);
+}
+.oh-field[data-hud-input="mouse"]:not(:hover) .oh-overlay,
+.oh-field[data-hud-input="keyboard"]:not(:hover):not(:focus-within)
+  .oh-overlay {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .oh-overlay {
+    transition: opacity 150ms ease;
+  }
 }
 .amr-hud {
   height: 100%;
@@ -203,7 +221,6 @@ html:has(.amr-hud) {
 .oh-camera,
 .oh-radar,
 .oh-panel {
-  position: absolute;
   background: var(--glass);
   border: 1px solid var(--line);
   border-radius: 11px;
@@ -211,16 +228,25 @@ html:has(.amr-hud) {
     var(--shadow),
     0 3px 12px rgb(0 0 0 / 8%);
 }
+.oh-overlay > :not(.oh-radar) {
+  backdrop-filter: blur(3px);
+}
+.oh-focus,
+.oh-camera,
+.oh-radar,
+.oh-panel {
+  position: absolute;
+}
 .oh-summary,
 .oh-time {
-  top: var(--pad);
   padding: 0 14px;
   min-height: 42px;
 }
 .oh-summary {
-  left: var(--pad);
-  gap: 14px;
-  max-width: calc(100% - 210px);
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px 14px;
 }
 .oh-summary span {
   color: var(--muted);
@@ -245,14 +271,14 @@ html:has(.amr-hud) {
 }
 .oh-time {
   color: var(--muted);
-  right: var(--pad);
 }
-.oh-radar,
 .oh-focus,
 .oh-camera {
   bottom: var(--pad);
 }
 .oh-radar {
+  opacity: 0.84;
+  top: var(--pad);
   left: var(--pad);
   width: var(--mini);
   aspect-ratio: 1.78;
@@ -274,7 +300,7 @@ html:has(.amr-hud) {
 }
 .oh-focus {
   border-left: 3px solid var(--gold);
-  left: calc(var(--mini) + var(--pad) + 12px);
+  left: var(--pad);
   padding: 6px 14px 12px 6px;
 }
 .oh-focus[data-held="true"] {
@@ -557,13 +583,12 @@ html:has(.amr-hud) {
   .oh-overlay button {
     padding-inline: 7px;
   }
-  .oh-summary {
-    max-width: calc(100% - 125px);
-  }
   .oh-summary,
   .oh-time {
-    gap: 7px;
     padding: 0 9px;
+  }
+  .oh-summary {
+    column-gap: 7px;
   }
   .oh-summary span + span {
     padding-left: 7px;
@@ -615,8 +640,11 @@ html:has(.amr-hud) {
   .oh-time {
     min-height: 34px;
     padding: 0 7px;
-    gap: 5px;
-    max-width: none;
+    column-gap: 5px;
+  }
+  .oh-summary {
+    row-gap: 1px;
+    padding-block: 3px;
   }
   .oh-summary span + span {
     padding-left: 5px;
@@ -628,17 +656,14 @@ html:has(.amr-hud) {
     display: none;
   }
   .oh-camera {
-    bottom: 102px;
     padding: 3px;
-    display: flex;
+    grid-template-columns: repeat(2, auto);
   }
   .oh-radar {
     padding: 4px;
-    bottom: 10px;
   }
-  .oh-focus {
-    left: calc(var(--mini) + 14px);
-    right: 8px;
+  .oh-overlay .oh-focus {
+    max-width: calc(100% - 100px);
     min-height: 64px;
   }
   .oh-subject button {
@@ -647,14 +672,6 @@ html:has(.amr-hud) {
   }
   .oh-subject b {
     font-size: 10px;
-  }
-}
-@container (max-width: 429px) {
-  .oh-summary {
-    max-width: calc(100% - 95px);
-    flex-wrap: wrap;
-    row-gap: 1px;
-    padding-block: 3px;
   }
 }
 @container (max-width: 379px) {
@@ -678,34 +695,6 @@ html:has(.amr-hud) {
     display: none;
   }
 }
-@container (max-height: 290px) and (min-width: 540px) {
-  .oh-overlay {
-    --mini: 114px;
-    --pad: 6px;
-    font-size: 11px;
-  }
-  .oh-camera {
-    display: flex;
-    right: 6px;
-    bottom: 6px;
-  }
-  .oh-camera span,
-  .oh-time span {
-    display: none;
-  }
-  .oh-focus {
-    max-width: calc(100% - 300px);
-    left: 130px;
-    padding: 3px;
-  }
-  .oh-facts {
-    flex-wrap: wrap;
-    gap: 3px;
-  }
-  .oh-radar {
-    padding: 3px;
-  }
-}
 @media (max-height: 560px) and (min-width: 540px) {
   .oh-bar {
     padding-block: 2px;
@@ -716,13 +705,25 @@ html:has(.amr-hud) {
     animation: none;
   }
 }
-/* Free the center of a short landscape view for the two outer aisles. */
-@container (min-width: 540px) and (min-height: 172px) and (max-height: 290px) {
+@container ((min-width: 540px) and (max-height: 290px)) or (max-height: 221px) {
+  .oh-overlay {
+    --mini: 114px;
+    --pad: 6px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .oh-camera {
+    display: flex;
+  }
+  .oh-camera span,
+  .oh-time span {
+    display: none;
+  }
+  .oh-radar {
+    padding: 3px;
+  }
   .oh-time {
     min-height: 30px;
-  }
-  .amr-hud[data-overlay="true"] .amr-viewport {
-    --overview-inset: 155px;
   }
   .oh-summary {
     display: grid;
@@ -743,10 +744,7 @@ html:has(.amr-hud) {
     grid-column: 1/-1;
     min-height: 26px;
   }
-  .oh-focus {
-    bottom: 54px;
-    left: auto;
-    right: var(--pad);
+  .oh-overlay .oh-focus {
     width: 142px;
     padding: 4px 6px;
   }
@@ -754,7 +752,7 @@ html:has(.amr-hud) {
   .oh-facts {
     flex-wrap: wrap;
     margin: 0;
-    row-gap: 0;
+    gap: 0 3px;
     font-size: 10px;
   }
   .oh-subject b {
@@ -763,6 +761,59 @@ html:has(.amr-hud) {
   .oh-subject button {
     min-height: 26px;
     padding: 0 3px;
+  }
+}
+@container (max-height: 221px) {
+  .oh-overlay {
+    --mini: min(102px, 50cqh);
+  }
+  .oh-camera button {
+    min-height: 28px;
+  }
+  .oh-overlay .oh-summary {
+    line-height: 1.1;
+    min-height: 0;
+    gap: 1px 5px;
+    padding: 2px 5px;
+    font-size: 10px;
+  }
+  .oh-overlay .oh-time {
+    min-height: 24px;
+  }
+  .oh-overlay .oh-facts .oh-goal {
+    display: none;
+  }
+  .oh-overlay .oh-focus {
+    padding: 3px;
+    min-height: 0;
+  }
+}
+@container (max-height: 171px) {
+  .oh-overlay {
+    --mini: 42cqh;
+    --pad: 4px;
+    gap: 2px;
+  }
+  .oh-overlay .oh-summary {
+    display: flex;
+  }
+  .oh-overlay .oh-time {
+    min-height: 20px;
+  }
+  .oh-camera {
+    padding: 2px;
+  }
+  .oh-overlay .oh-focus {
+    width: auto;
+    max-width: calc(100% - 160px);
+  }
+  .oh-overlay .oh-subject {
+    flex-wrap: nowrap;
+  }
+  .oh-overlay .oh-subject b {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 @container (max-height:240px) {

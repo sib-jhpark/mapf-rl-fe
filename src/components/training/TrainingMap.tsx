@@ -103,7 +103,7 @@ export function TrainingMap({
   const [follow, setFollow] = useState(false);
   const [cap, setCap] = useState(30);
   const [speed, setSpeed] = useState(1);
-  const [overlay, setOverlay] = useState(false);
+  const [overlay, setOverlay] = useState(true);
   const [clean, setClean] = useState(false);
   const [low, setLow] = useState(false);
   const [sample, setSample] = useState<TrainingFrame>();
@@ -187,26 +187,12 @@ export function TrainingMap({
         ...layers,
         control,
         ko,
-        overlay,
         dark: theme === "dark",
         clip,
         node,
       },
     }),
-    [
-      spatial,
-      layers,
-      clean,
-      low,
-      quality,
-      cap,
-      control,
-      ko,
-      overlay,
-      theme,
-      clip,
-      node,
-    ],
+    [spatial, layers, clean, low, quality, cap, control, ko, theme, clip, node],
   );
   const settings = useRef({
     camera,
@@ -667,8 +653,7 @@ export function TrainingMap({
               isCenterFrame(current) &&
               !spatial &&
               backend === "2D" &&
-              !clean &&
-              !overlay && (
+              !clean && (
                 <MapGuide
                   drawSample={control ? undefined : drawPlanSample}
                   hovered={node || follow ? undefined : hovered}

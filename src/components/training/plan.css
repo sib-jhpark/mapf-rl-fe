@@ -268,7 +268,7 @@
 }
 .oh-overlay {
   position: absolute;
-  inset: 0;
+  inset: 38px 0 0;
   pointer-events: none;
 }
 .oh-overlay :is(button, .oh-radar, .oh-focus) {
@@ -342,12 +342,13 @@
   border: 1px solid var(--line);
   border-radius: 24px;
   box-shadow: var(--shadow);
-  overflow: hidden;
+  overflow: hidden auto;
   container: control-map / inline-size;
 }
 .amr-hud.control-hud[data-clean="false"] .oh-field {
   position: relative;
   flex: 1;
+  min-height: 132px;
 }
 /* The rail resizes independently, so adapt the toolbar to the map itself. */
 .amr-hud[data-clean="false"] .control-header {
@@ -581,10 +582,24 @@
     grid-template-columns: 1fr auto;
   }
 }
+.control-readouts {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.control-readouts button {
+  pointer-events: auto;
+}
+.oh-field .map-guide {
+  z-index: 2;
+}
+.oh-field .map-guide > button,
 .control-indicator,
 .control-model-key {
-  position: absolute;
-  bottom: 10px;
+  min-height: 28px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -594,15 +609,17 @@
   font-size: 10px;
   font-weight: 500;
 }
-.control-indicator {
-  left: 10px;
+.oh-field .map-guide > button,
+.control-model-key {
+  color: var(--paper);
+}
+.amr-hud .oh-field .map-guide > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--soft);
+  color: var(--gold);
 }
 .control-model-key {
-  right: 10px;
   display: flex;
   align-items: center;
-  pointer-events: none;
-  color: var(--paper);
 }
 .control-model-key span {
   display: inline-flex;
@@ -615,10 +632,44 @@
   height: 12px;
   flex: none;
 }
-@container (width < 500px) {
+@container (max-width: 560px) {
+  .control-readouts {
+    gap: 4px;
+  }
+  .oh-field .map-guide > button,
+  .control-indicator,
   .control-model-key {
-    bottom: auto;
-    top: 10px;
+    padding: 2px 6px;
+    gap: 5px;
+  }
+  .control-count {
+    display: none;
+  }
+}
+@container (max-width: 400px) {
+  .control-model-key span {
+    gap: 2px;
+  }
+}
+@container (max-width: 369px) {
+  .oh-field .map-guide > button span {
+    @apply sr-only;
+  }
+  .control-readouts {
+    right: 5px;
+  }
+  .control-model-key,
+  .control-indicator {
+    padding-inline: 4px;
+    gap: 3px;
+  }
+}
+@container (max-width: 520px) {
+  .control-indicator .control-detail {
+    position: absolute;
+    top: 34px;
+    right: 0;
+    background: var(--card);
   }
 }
 .control-indicator b {
@@ -1083,47 +1134,5 @@
   .plan-tools,
   .amr-hud.control-hud .plan-tools {
     padding-block: 1px;
-  }
-}
-@container (min-width:540px) and (max-height:171px) {
-  .amr-hud[data-overlay="true"] .amr-viewport {
-    --overview-inset: 155px;
-  }
-  .oh-overlay {
-    --mini: min(104px, 75cqh);
-  }
-  .oh-overlay .oh-summary {
-    line-height: 1.1;
-    display: grid;
-    grid-template-columns: auto auto;
-    gap: 1px 5px;
-    padding: 2px 5px;
-    font-size: 10px;
-  }
-  .oh-overlay .oh-summary span {
-    border: 0;
-    padding: 0;
-  }
-  .oh-overlay .oh-summary span svg,
-  .oh-overlay .oh-summary .oh-scene,
-  .oh-overlay .oh-time,
-  .oh-overlay .oh-facts .oh-goal {
-    display: none;
-  }
-  .oh-overlay .oh-focus {
-    left: auto;
-    right: 6px;
-    bottom: 53px;
-    width: 144px;
-    max-width: 144px;
-    padding: 3px;
-  }
-  .oh-overlay .oh-subject {
-    flex-wrap: wrap;
-    font-size: 10px;
-  }
-  .oh-overlay .oh-facts {
-    margin: 0;
-    font-size: 10px;
   }
 }

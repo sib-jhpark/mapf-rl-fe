@@ -21,7 +21,7 @@ import { createConveyors, cartonGeometry } from "./conveyor.ts";
 import { centerMachinery } from "./centerEquipment.ts";
 import { isCenterFrame, type Handling } from "./centerDemo.ts";
 import { loadFleet } from "./trainingFleet.ts";
-import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
+import type { CameraOptions, Display } from "./playback.ts";
 import { fleetMarkers } from "./fleetMarkers.ts";
 import { recentPath, trailTicks } from "./planCamera.ts";
 import {
@@ -296,11 +296,10 @@ export async function openTrainingScene(
         const d = sideways ? bounds.widthCells : bounds.heightCells;
         const pad = tiles.visible ? 0.55 : 2.1;
         const distance =
-          Math.max((w + pad) / overviewAspect, (d + pad) * 0.89) /
+          Math.max((w + pad) / camera.aspect, (d + pad) * 0.89) /
             (2 * Math.tan(THREE.MathUtils.degToRad(17))) +
           d * 0.27 +
           0.35;
-        // Leave the near conveyor line above the minimap and focus card.
         controls.target.set(0, center ? 1.6 : 0, center ? 3 : 0);
         camera.position
           .set(
@@ -329,10 +328,8 @@ export async function openTrainingScene(
       updateCamera();
       requestDraw();
     }
-    let overlay = false;
     let viewportWidth = 1,
       viewportHeight = 1;
-    let overviewAspect = 1;
     let pixels = profiles[profile].pixels;
     function updateResolution() {
       const ratio = Math.min(
@@ -352,7 +349,6 @@ export async function openTrainingScene(
       updateResolution();
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      overviewAspect = (w - 2 * (overlay ? overviewInset(canvas) : 0)) / h;
       camera.updateProjectionMatrix();
       if (autoTrack) fit();
       else requestDraw();
@@ -430,11 +426,6 @@ export async function openTrainingScene(
       follow: boolean,
       options: CameraOptions,
     ) {
-      const reserve = !!options.plan?.overlay && !options.clean;
-      if (overlay !== reserve) {
-        overlay = reserve;
-        resize();
-      }
       const next = adapt(
         options.quality,
         performance.now(),
