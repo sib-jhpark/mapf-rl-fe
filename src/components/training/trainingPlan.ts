@@ -5,6 +5,9 @@ import {
 import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
 import { trainingBounds, planPoint, labYaw } from "./geometry.ts";
 import { paintLoops, previewGeometry } from "./previewLanes.ts";
+import { isCenterFrame } from "./centerDemo.ts";
+import { centerZones, equipmentAt } from "./centerLayout.ts";
+import { paintCenter } from "./centerPaint.ts";
 
 // Static floor is painted once per layout. Moving glyphs and overlays use one canvas.
 export function openPlan(
@@ -47,9 +50,11 @@ export function openPlan(
   );
 
   function layout(frame: TrainingFrame) {
-    if (free === frame.free && key.startsWith(frame.kind + "|")) return;
+    const center = isCenterFrame(frame);
+    const prefix = (center ? frame.scene : frame.kind) + "|";
+    if (free === frame.free && key.startsWith(prefix)) return;
     free = frame.free;
-    const id = frame.kind + "|" + JSON.stringify(free);
+    const id = prefix + JSON.stringify(free);
     if (key === id) return;
     key = id;
     bounds = trainingBounds(free);
@@ -93,6 +98,9 @@ export function openPlan(
             if (!aisles.has((y + 1) * w + x))
               ink.fillRect(x, y + 0.895, 1, 0.06);
           }
+        } else if (center && equipmentAt(x, h - 1 - y)) {
+          ink.fillStyle = "#d4d2c9";
+          ink.fillRect(x, y, 1.01, 1.01);
         } else if (warehouse) {
           ink.fillStyle = "#d96b25";
           for (const z of [0.055, 0.875])
@@ -105,7 +113,8 @@ export function openPlan(
           }
         }
       }
-    if (
+    if (center) paintCenter(ink, true);
+    else if (
       frame.kind === "preview" &&
       previewGeometry(w, h, (x, y) => !aisles.has(y * w + x))
     ) {
@@ -229,8 +238,9 @@ export function openPlan(
         : w < 640
           ? 136
           : Math.min(140, h * 0.16);
+    const centerView = isCenterFrame(frame) ? frame : undefined;
     const scale = follow
-      ? Math.min(w, h) / 5
+      ? Math.min(w, h) / (centerView?.handling[slot] ? 7 : 5)
       : Math.min(
           (w - (inset ? 2 * inset : 26)) / (bounds.widthCells + 0.25),
           Math.max(1, h - upper - lower - 18) /
@@ -272,6 +282,7 @@ export function openPlan(
     }
     hit = Math.max(9, scale * 0.5);
     picks = frame.robots.map((robot, i) => {
+      const unit = centerView?.handling[i];
       const { x, y } = planPoint(bounds, robot.x, robot.y);
       ctx.save();
       ctx.translate(x, y);
@@ -285,12 +296,17 @@ export function openPlan(
       ctx.save();
       ctx.rotate(-(robot.yawRadians ?? labYaw(robot.heading)));
       ctx.beginPath();
-      ctx.roundRect(-0.4, -0.29, 0.8, 0.58, 0.105);
+      const length = unit?.model === "stacker" ? 0.47 : 0.4;
+      ctx.roundRect(-length, -0.32, length * 2, 0.64, 0.105);
       ctx.fillStyle = robot.held
         ? "#cc4037"
         : !clean && i === slot
           ? "#ffda76"
-          : "#f6f5f1";
+          : unit?.model === "roller"
+            ? "#8cdeea"
+            : unit
+              ? "#ffb45e"
+              : "#f6f5f1";
       ctx.fill();
       ctx.lineWidth = 0.036;
       ctx.strokeStyle = "#242422";
@@ -303,7 +319,28 @@ export function openPlan(
       ctx.fill();
       ctx.fillStyle = "#555952";
       ctx.fillRect(-0.343, -0.17, 0.038, 0.34);
+      if (unit?.model === "roller") {
+        ctx.fillStyle = "#16435c";
+        for (let j = -2; j <= 2; j++)
+          ctx.fillRect(0.11 * j - 0.024, -0.23, 0.048, 0.46);
+      } else if (unit) {
+        ctx.fillStyle = "#2c414e";
+        for (const edge of [-1, 1])
+          ctx.fillRect(edge * 0.325 - 0.051, -0.28, 0.102, 0.56);
+        if (unit.reach) {
+          ctx.fillStyle = "#bd540b";
+          const { sx, sy } = centerZones[unit.zone];
+          const travel = unit.reach * sx * sy;
+          for (const edge of [-1, 1])
+            ctx.fillRect(edge * 0.1 - 0.032, 0, 0.064, -travel);
+        }
+      }
       ctx.restore();
+      if (unit?.phase === "charge") {
+        ctx.lineWidth = Math.max(0.052, 1.5 / scale);
+        ctx.strokeStyle = "#038467";
+        ctx.strokeRect(-0.45, -0.48, 0.9, 0.96);
+      }
       if (!clean && (scale >= 14 || robot.held)) {
         // Use normal CSS font sizes even at metre-scale zoom. Subpixel font
         // metrics can shift the digits apart on some canvas implementations.
@@ -312,11 +349,21 @@ export function openPlan(
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = robot.held ? "#fff" : "#242422";
-        ctx.fillText(robot.held ? "!" : String(i + 1), -2, 1);
+        if (unit) {
+          ctx.fillStyle = "#192d37";
+          ctx.fillRect(-27, -74, 54, 30);
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 26px system-ui";
+        }
+        ctx.fillText(robot.held ? "!" : String(i + 1), -2, unit ? -58 : 1);
       }
       ctx.restore();
       return { x: left + x * scale, y: top + y * scale };
     });
+    for (const parcel of centerView?.parcels ?? []) {
+      const p = planPoint(bounds, parcel.x, parcel.y);
+      box(p.x, p.y);
+    }
   }
   return {
     backend: "2D",

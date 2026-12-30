@@ -309,6 +309,17 @@ html:has(.amr-hud)::-webkit-scrollbar {
   gap: 14px;
   color: #e4e3de;
 }
+.oh-facts span {
+  white-space: nowrap;
+}
+.oh-battery[data-charging="true"],
+.oh-load[data-phase="charge"],
+.oh-summary .oh-charge svg {
+  color: #91edbc;
+}
+.oh-list .oh-row[aria-pressed="true"] .oh-load {
+  color: inherit;
+}
 .oh-camera {
   right: var(--pad);
   display: grid;
@@ -434,6 +445,9 @@ html:has(.amr-hud)::-webkit-scrollbar {
   text-align: right;
   gap: 6px;
   padding: 4px 10px;
+}
+.oh-roster:has(.oh-model) :is(.oh-legend, .oh-row) {
+  grid-template-columns: 52px 1fr 36px;
 }
 .oh-legend {
   color: #d3d0c6;
@@ -677,16 +691,36 @@ html:has(.amr-hud)::-webkit-scrollbar {
     padding-block: 4px;
   }
 }
-@media (max-width: 379px) {
+@media (max-width: 429px) {
   .oh-summary {
     max-width: calc(100% - 95px);
     flex-wrap: wrap;
     row-gap: 1px;
     padding-block: 3px;
   }
+}
+@media (max-width: 379px) {
   .oh-summary .oh-danger {
     font-size: 10px;
     min-height: 26px;
+  }
+  .oh-sources button {
+    padding-inline: 4px;
+  }
+}
+@container (max-width: 460px) {
+  .oh-focus[data-equipped="true"] .oh-facts {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    font-size: 10px;
+  }
+  .oh-focus[data-equipped="true"] .oh-facts span {
+    gap: 3px;
+  }
+}
+@container (max-width: 374px) {
+  .oh-focus[data-equipped="true"] .oh-goal {
+    display: none;
   }
 }
 @media (max-height: 560px) and (min-width: 540px) {
@@ -810,6 +844,13 @@ html:has(.amr-hud)::-webkit-scrollbar {
   .oh-roster {
     padding: 4px 10px;
     gap: 3px;
+  }
+  .oh-roster:has(.oh-model) .oh-legend {
+    display: none;
+  }
+  .oh-roster .oh-model {
+    flex-shrink: 0;
+    padding-block: 3px;
   }
 }
 

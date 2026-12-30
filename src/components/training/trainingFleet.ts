@@ -11,6 +11,7 @@ import {
 import { scenePosition } from "../map/three/coordinates.ts";
 import { release } from "../map/three/scene.ts";
 import { labYaw, type trainingBounds } from "./geometry.ts";
+import { isCenterFrame } from "./centerDemo.ts";
 
 // The small on-screen silhouette retains the GLB footprint, two-tone shell,
 // scanner belt and deck. One vertex-coloured draw serves every distant AMR.
@@ -152,6 +153,7 @@ export async function loadFleet(signal: AbortSignal) {
   const pose = new THREE.Matrix4(),
     work = new THREE.Matrix4();
   const envelope = new THREE.Sphere(new THREE.Vector3(), 0.82);
+  const stackerScale = new THREE.Vector3(1.18, 1, 1.34);
   function update(
     frame: TrainingFrame,
     map: ReturnType<typeof trainingBounds>,
@@ -161,10 +163,12 @@ export async function loadFleet(signal: AbortSignal) {
     selected: number,
     clean: boolean,
     detailPixels: number,
+    showMasks = !clean,
   ) {
     // At ~60 CSS pixels the wheel and scanner details become subpixel.
     const focalLength = 0.5 * camera.projectionMatrix.elements[5] * cssHeight;
     const detailDistance = (0.8 * focalLength) / detailPixels;
+    const center = isCenterFrame(frame) ? frame : undefined;
     let detailed = 0,
       numbered = 0;
     pads.count = holds.count = compact.count = 0;
@@ -175,16 +179,17 @@ export async function loadFleet(signal: AbortSignal) {
       pose
         .makeRotationY(r.yawRadians ?? labYaw(r.heading))
         .setPosition(x, 0, z);
+      if (center?.handling[i]?.model === "stacker") pose.scale(stackerScale);
       pads.setMatrixAt(pads.count++, pose);
       if (!clean && r.held) holds.setMatrixAt(holds.count++, pose);
       const depth = -envelope.center.applyMatrix4(camera.matrixWorldInverse).z;
       tint.setHex(r.held ? 0xcc4037 : i === selected ? 0xffcb22 : 0xf6f5f1);
       if (detailDistance === 0 || (i !== selected && depth > detailDistance)) {
-        if (!clean) silhouettes[0].setColorAt(compact.count, tint);
+        if (showMasks) silhouettes[0].setColorAt(compact.count, tint);
         compact.setMatrixAt(compact.count++, pose);
         return;
       }
-      if (!clean)
+      if (showMasks)
         for (let j = 1; j < silhouettes.length; j++)
           silhouettes[j].setColorAt(detailed, tint);
       for (const { mesh, local } of model)
@@ -194,7 +199,7 @@ export async function loadFleet(signal: AbortSignal) {
     });
     for (const { mesh } of model) mesh.count = detailed;
     silhouettes.forEach((mask, i) => {
-      mask.count = clean ? 0 : bodies[i].count;
+      mask.count = showMasks ? bodies[i].count : 0;
       mask.visible = mask.count > 0;
       if (mask.visible) mask.instanceColor!.needsUpdate = true;
     });

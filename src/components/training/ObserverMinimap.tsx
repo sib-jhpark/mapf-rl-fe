@@ -1,6 +1,14 @@
 import { memo, useMemo } from "react";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { labYaw, planPoint, trainingBounds } from "./geometry.ts";
+import { isCenterFrame } from "./centerDemo.ts";
+import {
+  beltEnd,
+  beltStart,
+  centerZones,
+  inbound,
+  outbound,
+} from "./centerLayout.ts";
 
 type Props = {
   frame: TrainingFrame;
@@ -18,6 +26,7 @@ export const ObserverMinimap = memo(function ObserverMinimap({
   ko,
 }: Props) {
   const { free, robots } = frame;
+  const center = isCenterFrame(frame) ? frame : undefined;
   const { map, cells } = useMemo(() => {
     const map = trainingBounds(free);
     const cells = free
@@ -40,7 +49,16 @@ export const ObserverMinimap = memo(function ObserverMinimap({
     const r = robots[i];
     const angle = (-(r.yawRadians ?? labYaw(r.heading)) * 180) / Math.PI;
     const selected = i === focused;
-    const color = r.held ? red : selected ? amber : "#faf9f5";
+    const unit = center?.handling[i];
+    const color = r.held
+      ? red
+      : selected
+        ? amber
+        : unit?.model === "roller"
+          ? "#009ec2"
+          : unit
+            ? "#ec7c23"
+            : "#faf9f5";
     return (
       <g key={i} transform={`translate(${x} ${y}) scale(${scale})`}>
         {selected && (
@@ -62,6 +80,9 @@ export const ObserverMinimap = memo(function ObserverMinimap({
           strokeLinejoin="round"
           strokeWidth=".08"
         />
+        {unit?.phase === "charge" && (
+          <circle r="0.74" fill="none" stroke="#0b7964" strokeWidth=".29" />
+        )}
         {r.held && (
           <>
             <path d="M0 -.4V.09M0 .21V.37" stroke="#fff" strokeWidth=".16" />
@@ -140,6 +161,56 @@ export const ObserverMinimap = memo(function ObserverMinimap({
         strokeWidth=".1"
       />
       <path d={cells} fill="#ceccc5" stroke="#ceccc5" strokeWidth=".06" />
+      {center &&
+        centerZones.map((zone) => (
+          <g key={zone.id}>
+            {[inbound, outbound].map((line) => {
+              const p = planPoint(
+                map,
+                ...zone.cell((beltStart + beltEnd) / 2, line),
+              );
+              const length = beltEnd - beltStart + 1;
+              return (
+                <rect
+                  key={line}
+                  x={p.x - length / 2}
+                  y={p.y - 0.5}
+                  width={length}
+                  height={1}
+                  fill={line === inbound ? "#147768" : "#ad4b1b"}
+                />
+              );
+            })}
+            {[3, 12].map((x) => {
+              const p = planPoint(map, ...zone.cell(x, 4));
+              return (
+                <rect
+                  key={x}
+                  x={p.x - 0.6}
+                  y={p.y - 0.6}
+                  width="1.2"
+                  height="1.2"
+                  fill="#26cd9f"
+                  stroke="#16423d"
+                  strokeWidth=".14"
+                />
+              );
+            })}
+          </g>
+        ))}
+      {center?.parcels.map((parcel, i) => {
+        const p = planPoint(map, parcel.x, parcel.y);
+        return (
+          <rect
+            key={"parcel" + i}
+            x={p.x - 0.36}
+            y={p.y - 0.32}
+            width=".72"
+            height=".64"
+            fill="#ffdb88"
+          />
+        );
+      })}
       {frame.cargo?.map(([kind, x, y, yaw], i) => {
         const p = planPoint(map, x, y);
         return (

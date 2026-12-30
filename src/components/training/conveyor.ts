@@ -12,7 +12,7 @@ const blue = 0x555952,
   orange = 0xd96b25;
 
 // Bake fittings into a single indexed geometry per moving assembly or finish.
-class Parts {
+export class Parts {
   private pieces: THREE.BufferGeometry[] = [];
 
   private add(
@@ -71,10 +71,11 @@ class Parts {
 }
 
 // Metres. X/Z centred, Y=0 at the carton base. Use this same mesh on board the AMR.
-export function cartonGeometry(): THREE.BufferGeometry {
+export function cartonGeometry(detailed = true): THREE.BufferGeometry {
   const c = new Parts();
   c.box(0xc98f56, 0, 0.119, 0, 0.455, 0.238, 0.296);
   c.box(0xe3ba82, 0, 0.2385, 0, 0.458, 0.001, 0.052);
+  if (!detailed) return c.finish();
   c.box(0x95663e, 0, 0.2393, 0, 0.458, 0.0006, 0.002);
   for (const sign of [-1, 1]) {
     const x = sign * 0.154;

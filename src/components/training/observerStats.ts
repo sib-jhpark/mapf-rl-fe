@@ -3,11 +3,18 @@ import type {
   Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
 import { labYaw } from "./geometry.ts";
+import {
+  centerDeliveries,
+  isCenter,
+  isCenterFrame,
+  type Handling,
+} from "./centerDemo.ts";
 
 export interface ObserverRow {
   slot: number;
   jobs: number;
   kind: 0 | 1 | 2 | 3 | 4;
+  equipment?: Handling;
   phase:
     | "empty"
     | "engage"
@@ -15,6 +22,7 @@ export interface ObserverRow {
     | "carry"
     | "pick"
     | "place"
+    | "charge"
     | "held"
     | "active";
   yaw: number;
@@ -47,6 +55,7 @@ export function deliverySchedule(c: Trajectory): number[][] {
     // The discharge head releases the carton on the belt 19 ticks after arrival.
     ticks[slot].push((place + 19) % c.periodTicks);
   }
+  if (isCenter(c)) centerDeliveries(ticks);
   for (const row of ticks) row.sort((a, b) => a - b);
   return ticks;
 }
@@ -95,6 +104,13 @@ export function observerStats(
     rows[slot].phase = pick ? "pick" : "place";
   }
   for (const row of rows) {
+    const unit = isCenterFrame(frame) && frame.handling[row.slot];
+    if (unit) {
+      row.equipment = unit;
+      row.phase = unit.phase;
+      if (unit.loaded || unit.phase === "pick" || unit.phase === "place")
+        row.kind = 4;
+    }
     if (frame.robots[row.slot].held) row.phase = "held";
   }
   return rows;

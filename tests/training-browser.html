@@ -21,12 +21,16 @@
     import "/src/components/training/observer.css";
     import { openTrainingScene } from "/src/components/training/trainingScene.ts";
     import { poseAt } from "/src/components/training/playback.ts";
+    import { distributionPreview } from "/src/components/training/centerDemo.ts";
     import { adaptTrajectory } from "/src/contracts/adapters/localTraining.ts";
-    const clip = adaptTrajectory(
+    const base = adaptTrajectory(
       await (await fetch("/models/preview-24.json")).json(),
       "preview",
     );
     const options = new URLSearchParams(location.search);
+    const center = options.get("scene") === "center";
+    const clip = center ? distributionPreview(base) : base;
+    const fleet = clip.frames[0].length;
     const seconds = Number(options.get("seconds") || 30);
     // Fixed replay ticks keep both passes of a before/after comparison on
     // identical geometry even when one renderer misses many more frames.
@@ -70,19 +74,19 @@
         performance.memory
           ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1)
           : "n/a";
-      for (const count of [20, 24, 30, 100]) {
+      for (const count of center ? [fleet] : [20, fleet, 30, 100]) {
         for (const follow of [false, true]) {
           const start = await next();
           let previous, initial, firstSample;
           let index = -4;
           const times = [];
-          // Only 24 is a recording. The other fleets sample the same aisles
+          // Compare the preview against synthetic samples on the same aisles
           // without payloads, to measure renderer scaling independently of Core.
           while (true) {
             const now = await next();
             const elapsed = samples ? 32000 + index * 85 : now - start;
             const frame = poseAt(clip, elapsed);
-            if (count !== 24) {
+            if (count !== fleet) {
               frame.kind = "continuous";
               delete frame.cargo;
               delete frame.conveyors;
@@ -91,14 +95,14 @@
                 const [x, y] =
                   frame.free[Math.floor((i * frame.free.length) / count)];
                 return {
-                  ...frame.robots[i % 24],
+                  ...frame.robots[i % fleet],
                   x: x + 0.12 * Math.sin(elapsed / 550 + i),
                   y,
                   held: i === 3,
                 };
               });
             }
-            view.draw(frame, 0, follow, {
+            view.draw(frame, center ? base.frames[0].length : 0, follow, {
               low: follow,
               quality,
               cap: 60,

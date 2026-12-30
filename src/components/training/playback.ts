@@ -1,4 +1,5 @@
 import type { Quality } from "./quality.ts";
+import { centerChapter, centerFrame, isCenter } from "./centerDemo.ts";
 import type {
   PayloadPose,
   StationPose,
@@ -202,11 +203,13 @@ export function poseAt(c: Trajectory, milliseconds: number): TrainingFrame {
       },
     );
   }
+  if (isCenter(c)) return centerFrame(frame);
   if (c.transfers) transfersAt(frame, c.transfers, c.periodTicks);
   return frame;
 }
 
 export function inspection(c: Trajectory, kind: number) {
+  if (isCenter(c) && kind >= 4) return centerChapter(kind);
   if (kind === 4) {
     const p = c.transfers?.slice().sort((a, b) => a.pick - b.pick)[0];
     return p

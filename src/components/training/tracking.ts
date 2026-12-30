@@ -3,6 +3,14 @@ import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
 import type { trainingBounds } from "./geometry.ts";
 import { angleBetween } from "./playback.ts";
+import { isCenterFrame, type Handling } from "./centerDemo.ts";
+import {
+  centerWidth,
+  centerZones,
+  equipmentAt,
+  highBayHeight,
+  mastTop,
+} from "./centerLayout.ts";
 
 function smoothstep(value: number, from: number, to: number) {
   const v = Math.max(0, Math.min(1, (value - from) / (to - from)));
@@ -47,9 +55,24 @@ export const floorShot = { dx: 1.63, dy: 0.72, dz: 2.13, target: 0.78 };
 export function rackCamera(
   free: TrainingFrame["free"],
   map: ReturnType<typeof trainingBounds>,
+  center = false,
 ) {
   const { widthCells: w, heightCells: h } = map;
-  const racks = new Uint8Array(w * h).fill(1);
+  const racks = new Float64Array(w * h).fill(rackHeight);
+  if (center) {
+    for (let i = 0; i < racks.length; i++) {
+      const type = equipmentAt(i % w, h - 1 - Math.floor(i / w));
+      if (type)
+        racks[i] =
+          type === "bay"
+            ? highBayHeight
+            : type === "charger"
+              ? 1.15
+              : type === "belt"
+                ? 1.55
+                : 0.84;
+    }
+  }
   for (const [x, y] of free) {
     const p = scenePosition(map, { x, y });
     racks[Math.floor(p.z + h / 2) * w + Math.floor(p.x + w / 2)] = 0;
@@ -71,7 +94,8 @@ export function rackCamera(
       az = dz || 1e-9;
     for (let j = top; j <= bottom; j++) {
       for (let i = left; i <= right; i++) {
-        if (!racks[j * w + i]) continue;
+        const height = racks[j * w + i];
+        if (!height) continue;
         const tx = (i + 0.5 - u) / ax,
           tz = (j + 0.5 - v) / az;
         const rx = 0.5 / Math.abs(ax),
@@ -83,13 +107,56 @@ export function rackCamera(
           -margin,
           0,
         );
-        const needed = (rackHeight + 0.12) / Math.max(0.05, enter);
+        const needed =
+          (height + 0.12 - (center ? target : 0)) / Math.max(0.05, enter);
         rise = Math.max(rise, dy + weight * (needed - dy));
       }
     }
     if (rise === dy) return shot;
     const scale = distance / Math.hypot(dx, rise, dz);
     return { dx: dx * scale, dy: rise * scale, dz: dz * scale, target };
+  };
+}
+
+export function centerCamera(
+  x: number,
+  z: number,
+  unit: Handling,
+  low: boolean,
+) {
+  const { sx, sy } = centerZones[unit.zone];
+  const u = x * sx + centerWidth / 2 - 0.5;
+  if (unit.model === "roller") {
+    const side = 1 - 2 * smoothstep(u, 6, 11);
+    return {
+      dx: sx * side * (low ? 1.75 : 2.2),
+      dy: low ? 1.08 : 4.6,
+      dz: sy * (low ? 2.32 : 3.4),
+      target: 0.72,
+    };
+  }
+  // Look down the aisle as the mast rises. Swing out along the cross-aisle
+  // for the return trip, so the lens stays outside both banks of racking.
+  const cross = 1 - smoothstep(Math.abs(z), 0.5, 2.5 + smoothstep(u, 4, 9));
+  const side =
+    1 - 2 * (smoothstep(u, 4, 6) - smoothstep(u, 6, 9) + smoothstep(u, 9, 11));
+  const top = mastTop(unit.height);
+  // Follow the fork at working height. The upper view frames the whole mast.
+  const raised = smoothstep(unit.height, 0.78, 2.7);
+  const reach = low ? 3.35 - raised * 0.65 : 1.31 * top + 1.8;
+  const angle = side * (low ? 0.38 + raised * 0.52 : 0.19);
+  // A circular sweep clips the rack corner and forces an abrupt rise.
+  // Keep the lateral offset within the clear aisle and trade reach for
+  // elevation before crossing to the adjacent bank.
+  const dx = (1 - cross) * reach * Math.sin(angle) + cross * 2.18;
+  const dz = (1 - cross) * reach * Math.cos(angle);
+  // At full travel keep the lens under the 9.9 m roof cutaway threshold.
+  const rise = low ? 1.2 - 0.32 * raised : 3 + top * 0.52;
+  return {
+    dx: sx * dx,
+    dz: sy * dz,
+    dy: Math.sqrt(rise * rise + Math.max(0, reach * reach - dx * dx - dz * dz)),
+    target: low ? unit.height + 0.31 - 0.2 * raised : top * 0.48,
   };
 }
 
@@ -147,8 +214,8 @@ export function cameraClearance(
   const edgeX = Math.abs(x) - map.widthCells / 2;
   const edgeZ = Math.abs(z) - map.heightCells / 2;
   if (
-    (edgeZ > 4.7 && edgeZ < 9.8) ||
-    (edgeX > 4.8 && edgeX < 12 && edgeZ < 1.5)
+    !isCenterFrame(frame) &&
+    ((edgeZ > 4.7 && edgeZ < 9.8) || (edgeX > 4.8 && edgeX < 12 && edgeZ < 1.5))
   )
     height = 8.1;
   if (edgeX > 0.85 && edgeX < 3.75 && edgeZ < 0.9) height = 2.15;

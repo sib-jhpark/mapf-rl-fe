@@ -18,12 +18,15 @@ import { labYaw, trainingBounds } from "./geometry.ts";
 import { createTrainingWarehouse } from "./warehouseStage.ts";
 import { createCargo } from "./cargo.ts";
 import { createConveyors, cartonGeometry } from "./conveyor.ts";
+import { centerMachinery } from "./centerEquipment.ts";
+import { isCenterFrame, type Handling } from "./centerDemo.ts";
 import { loadFleet } from "./trainingFleet.ts";
 import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
 import { fleetMarkers } from "./fleetMarkers.ts";
 import {
   bindCamera,
   cameraClearance,
+  centerCamera,
   floorShot,
   previewCamera,
   rackCamera,
@@ -58,10 +61,12 @@ function trackingCamera(
   target: THREE.Vector3,
   warehouse: Warehouse | undefined,
   low: boolean,
+  unit?: Handling,
 ) {
   if (warehouse?.kind === "preview" || low) {
-    const shot =
-      warehouse?.kind === "preview"
+    const shot = unit
+      ? centerCamera(target.x, target.z, unit, low)
+      : warehouse?.kind === "preview"
         ? previewCamera(target.x, target.z, low)
         : floorShot;
     target.y = shot.target;
@@ -210,6 +215,9 @@ export async function openTrainingScene(
     );
     const pose = new THREE.Matrix4();
     let stations: ReturnType<typeof createConveyors> | undefined;
+    let equipment: ReturnType<typeof centerMachinery> | undefined;
+    let tracked: Handling | undefined;
+    let center = false;
     let boxes: THREE.InstancedMesh | undefined;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
@@ -262,6 +270,7 @@ export async function openTrainingScene(
         target,
         tiles.visible ? undefined : warehouse,
         low,
+        tracked,
       );
     }
     function fitCamera() {
@@ -281,10 +290,16 @@ export async function openTrainingScene(
             (2 * Math.tan(THREE.MathUtils.degToRad(17))) +
           d * 0.27 +
           0.35;
-        controls.target.set(0, 0, 0);
+        // Leave the near charging lane above the minimap and focus card.
+        controls.target.set(0, center ? 1.6 : 0, center ? 3 : 0);
         camera.position
-          .set(sideways ? 0.69 : 0.09, 1, sideways ? 0.09 : 0.69)
-          .setLength(distance);
+          .set(
+            sideways ? 0.69 : center ? 0.024 : 0.09,
+            1,
+            sideways ? 0.09 : 0.69,
+          )
+          .setLength(distance)
+          .add(controls.target);
       }
       updateCamera();
     }
@@ -338,6 +353,7 @@ export async function openTrainingScene(
       }
       free = frame.free;
       kind = frame.kind;
+      center = isCenterFrame(frame);
       const preview = kind === "preview";
       const industrial = kind === "continuous" || preview;
       scene.fog = industrial ? mist : null;
@@ -357,13 +373,13 @@ export async function openTrainingScene(
       }
       tiles.visible = showTiles;
       if (industrial && !warehouse) {
-        const building = createTrainingWarehouse(free, preview, assets);
+        const building = createTrainingWarehouse(free, preview, assets, center);
         fixed.add(building.group);
         warehouse = {
           kind,
           free,
           ...building,
-          shot: rackCamera(free, map),
+          shot: rackCamera(free, map, center),
         };
       }
       if (warehouse) warehouse.group.visible = industrial;
@@ -411,11 +427,20 @@ export async function openTrainingScene(
         pixels = budget;
         updateResolution();
       }
+      const centerView = isCenterFrame(frame) ? frame : undefined;
+      tracked = centerView?.handling[slot];
       setLayout(frame);
       if (warehouse)
         warehouse.concrete.aoMapIntensity =
           profile === "high" ? 1.25 : profile === "balanced" ? 0.7 : 0;
       const map = bounds!;
+      if (centerView) {
+        if (!equipment) {
+          equipment = centerMachinery();
+          mobile.add(equipment.group);
+        }
+        equipment.group.visible = true;
+      } else if (equipment) equipment.group.visible = false;
       if (frame.conveyors) {
         if (!stations) {
           stations = createConveyors();
@@ -527,6 +552,8 @@ export async function openTrainingScene(
         ),
         camera.coordinateSystem,
       );
+      if (centerView)
+        equipment!.update(centerView, map, frustum, camera.position);
       updateFleet(
         frame,
         map,
@@ -536,8 +563,14 @@ export async function openTrainingScene(
         slot,
         options.clean,
         profiles[profile].detail,
+        !options.clean && !(follow && tracked),
       );
-      cargo.update(frame, map, frustum);
+      cargo.update(
+        frame,
+        map,
+        frustum,
+        center && profile !== "high" ? camera.position : undefined,
+      );
       updateMarkers(
         frame,
         map,
@@ -549,8 +582,10 @@ export async function openTrainingScene(
         options.clean,
         follow,
       );
+      // Loading and charging hold the follow camera still. The cache
+      // checks the complete camera matrices before reusing colour and depth.
       prepareOverview(
-        !follow &&
+        (!follow || center) &&
           transition === undefined &&
           !tiles.visible &&
           !sun.shadow.needsUpdate &&

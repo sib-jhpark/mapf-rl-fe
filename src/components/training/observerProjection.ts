@@ -1,4 +1,6 @@
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
+import { isCenterFrame } from "./centerDemo.ts";
+import { mastTop } from "./centerLayout.ts";
 
 export type ProjectedVehicle = {
   slot: number;
@@ -19,6 +21,15 @@ export function vehicleHeights(frame: TrainingFrame, heights: Float32Array) {
       heights[owner] = [0, 1.111, 1.341, 0.968][kind] + lift * 0.11;
   }
   for (const slot of frame.cartons ?? []) heights[slot] = 0.555;
+  if (isCenterFrame(frame)) {
+    frame.handling.forEach((unit, i) => {
+      if (unit)
+        heights[i] =
+          unit.model === "stacker"
+            ? mastTop(unit.height)
+            : unit.height + (unit.loaded ? 0.24 : 0.04);
+    });
+  }
 }
 
 // Hit test the last *presented* frame, not the slower React telemetry sample.

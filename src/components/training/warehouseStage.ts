@@ -5,6 +5,9 @@ import type { WarehouseAssets } from "./warehouseAssets.ts";
 import { rackHeight } from "./tracking.ts";
 import { trainingBounds } from "./geometry.ts";
 import { paintLoops, previewGeometry } from "./previewLanes.ts";
+import { equipmentAt } from "./centerLayout.ts";
+import { paintCenter } from "./centerPaint.ts";
+import { centerFixtures } from "./centerEquipment.ts";
 
 type Brush = CanvasRenderingContext2D;
 
@@ -72,6 +75,7 @@ function floor(
   occupied: (x: number, z: number) => boolean,
   preview: boolean,
   assets: WarehouseAssets,
+  center: boolean,
 ) {
   const density = Math.min(108, 3072 / Math.max(w, h));
   const ctx = brush(Math.ceil(w * density), Math.ceil(h * density));
@@ -133,7 +137,8 @@ function floor(
   ctx.strokeStyle = "#ffc341";
   ctx.lineWidth = 0.065;
   ctx.strokeRect(0.14, 0.14, w - 0.28, h - 0.28);
-  if (preview) paintLoops(ctx, h);
+  if (center) paintCenter(ctx);
+  else if (preview) paintLoops(ctx, h);
   const ambient = ctx.createRadialGradient(0, 0, 0.31, 0, 0, 0.97);
   ambient.addColorStop(0, "#0d1725ee");
   ambient.addColorStop(0.35, "#0a172673");
@@ -147,6 +152,12 @@ function floor(
   for (let z = 0; z < h; z++)
     for (let x = 0; x < w; x++) {
       if (!occupied(x, z)) continue;
+      if (
+        center &&
+        equipmentAt(x, h - 1 - z) &&
+        equipmentAt(x, h - 1 - z) !== "bay"
+      )
+        continue;
       ctx.save();
       ctx.translate(x + 0.5, z + 0.5);
       ctx.fillStyle = ambient;
@@ -195,7 +206,7 @@ function floor(
 }
 
 // One instanced draw per finish, independent of the number of bays.
-class Batch {
+export class Batch {
   private poses: THREE.Matrix4[] = [];
   private colors: number[] = [];
   box(
@@ -265,6 +276,7 @@ export function createTrainingWarehouse(
   free: [number, number][],
   demo: boolean,
   assets: WarehouseAssets,
+  center = false,
 ) {
   const map = trainingBounds(free);
   const { widthCells: w, heightCells: h } = map;
@@ -280,24 +292,26 @@ export function createTrainingWarehouse(
   const occupied = (x: number, z: number) =>
     x >= 0 && x < w && z >= 0 && z < h && !cells[z * w + x];
   const preview = demo && previewGeometry(w, h, occupied);
-  const slab = floor(w, h, occupied, preview, assets);
+  const slab = floor(w, h, occupied, preview, assets, center);
   group.add(slab);
   const steel = new Batch(),
     wood = new Batch(),
     cartons = new Batch();
   const cratePoses: THREE.Matrix4[] = [];
   if (preview) serviceWalk(steel);
+  if (center) centerFixtures(group, steel, cartons);
   const rng = randomStream();
   const upright = 0x555952,
     orange = 0xd96b25,
     slate = 0x41433f;
   const kraft = [0xf6c98c, 0xc69a69, 0xe0b676, 0xfbe7c4, 0xb6845a];
   const plastic = [0x495a48, 0x455a65, 0x825431, 0x7f8477];
-  const detailed = w * h - free.length <= 128;
+  const detailed = center || w * h - free.length <= 128;
 
   for (let row = 0; row < h; row++)
     for (let col = 0; col < w; col++) {
-      if (!occupied(col, row)) continue;
+      if (!occupied(col, row) || (center && equipmentAt(col, h - 1 - row)))
+        continue;
       const x = col + 0.5 - w / 2,
         z = row + 0.5 - h / 2;
       const height = rackHeight;
@@ -465,7 +479,7 @@ export function createTrainingWarehouse(
     crates.castShadow = crates.receiveShadow = true;
     group.add(crates);
   }
-  const roof = hall(w, h, group, steel, wood, cartons, rng, assets);
+  const roof = hall(w, h, group, steel, wood, cartons, rng, assets, center);
   steel.finish(
     group,
     "Steel uprights, beams and end stations",
@@ -497,14 +511,15 @@ function hall(
   cartons: Batch,
   rng: () => number,
   assets: WarehouseAssets,
+  center: boolean,
 ) {
   const roof = new THREE.Group();
   group.add(roof);
   const shell = new Batch(),
     fixtures = new Batch(),
     logistics = new Batch();
-  const halfW = w / 2 + 14,
-    halfD = h / 2 + 16;
+  const halfW = w / 2 + (center ? 5 : 14),
+    halfD = h / 2 + (center ? 6 : 16);
   const iron = 0x555952,
     zinc = 0xa8aaa3,
     beam = 0xd96b25,
@@ -639,6 +654,7 @@ function hall(
       fixtures.box(0xfffae8, side * (halfW - 0.12), 8.6, z, 0.05, 2.47, 5.76);
       shell.box(iron, side * (halfW - 0.3), 6, z - 3, 0.35, 12, 0.35);
     }
+    if (center) continue;
     // Tall reserve aisles, with a cross aisle to the shutter doors.
     for (let x = -halfW + 2; x < halfW - 1.25; x += 2.56) {
       if (Math.abs(x) < 2) continue;

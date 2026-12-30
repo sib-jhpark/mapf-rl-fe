@@ -12,6 +12,10 @@ import {
   Search,
   ShoppingCart,
   Truck,
+  BatteryCharging,
+  BatteryMedium,
+  Forklift,
+  BriefcaseConveyorBelt,
 } from "lucide-react";
 import type {
   TrainingFrame,
@@ -31,7 +35,13 @@ const phaseText = {
   pick: ["상차", "Pick"],
   place: ["하차", "Place"],
   held: ["지원 대기", "Held"],
+  charge: ["충전 중", "Charging"],
 };
+function modelName(row: ObserverRow, ko: boolean) {
+  if (row.equipment?.model === "roller") return ko ? "컨베이어" : "Roller";
+  if (row.equipment?.model === "stacker") return ko ? "고층 랙" : "High bay";
+  return ko ? "저상형" : "Lift";
+}
 function robotState(row: ObserverRow, ko: boolean) {
   if (row.phase === "carry" && row.kind)
     return ko
@@ -52,15 +62,20 @@ export function FleetRoster({
 }) {
   const [query, setQuery] = useState("");
   const [onlyHeld, setOnlyHeld] = useState(false);
+  const [model, setModel] = useState("all");
+  const mixed = rows.some((row) => row.equipment);
   const filtered = rows.filter(
     (row) =>
       (!onlyHeld || row.phase === "held") &&
+      (!mixed ||
+        model === "all" ||
+        (row.equipment?.model ?? "lift") === model) &&
       number(row.slot + 1).includes(query.trim()),
   );
   const active = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [slot, rows.length, query, onlyHeld]);
+  }, [slot, rows.length, query, onlyHeld, model]);
   return (
     <div
       className="oh-roster"
@@ -102,6 +117,31 @@ export function FleetRoster({
           {rows.filter((r) => r.phase === "held").length}
         </button>
       </div>
+      {mixed && (
+        <select
+          className="oh-model"
+          aria-label={ko ? "로봇 종류" : "Robot type"}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        >
+          {["all", "lift", "roller", "stacker"].map((value, i) => (
+            <option key={value} value={value}>
+              {
+                (ko
+                  ? ["전체 기종", "저상형 AMR", "컨베이어 AMR", "고층 랙 AMR"]
+                  : ["All models", "Lift AMR", "Roller AMR", "High-bay AMR"])[i]
+              }
+              {" · "}
+              {
+                rows.filter(
+                  (r) =>
+                    value === "all" || (r.equipment?.model ?? "lift") === value,
+                ).length
+              }
+            </option>
+          ))}
+        </select>
+      )}
       <div className="oh-legend">
         <b>AMR</b>
         <span>{ko ? "상태" : "Status"}</span>
@@ -122,8 +162,18 @@ export function FleetRoster({
         {filtered.map((row) => {
           const chosen = row.slot === slot,
             held = row.phase === "held";
-          const Icon = held ? AlertTriangle : icons[row.kind];
-          const label = robotState(row, ko);
+          const Icon = held
+            ? AlertTriangle
+            : row.phase === "charge"
+              ? BatteryCharging
+              : row.equipment?.model === "roller"
+                ? BriefcaseConveyorBelt
+                : row.equipment
+                  ? Forklift
+                  : icons[row.kind];
+          const label =
+            (row.equipment && !held ? modelName(row, ko) + " · " : "") +
+            robotState(row, ko);
           return (
             <button
               type="button"
@@ -229,6 +279,30 @@ function loadDetail(frame: TrainingFrame, slot: number, ko: boolean) {
   );
 }
 
+function equipmentDetail(row: ObserverRow, ko: boolean) {
+  const unit = row.equipment!;
+  if (unit.level) {
+    const action =
+      row.phase === "pick"
+        ? ko
+          ? "피킹"
+          : "Pick"
+        : row.phase === "place"
+          ? ko
+            ? "적치"
+            : "Store"
+          : phaseText.lift[ko ? 0 : 1];
+    return (
+      (ko ? unit.level + "단 " : "L" + unit.level + " ") +
+      action +
+      " · " +
+      unit.height.toFixed(2) +
+      " m"
+    );
+  }
+  return modelName(row, ko) + " · " + robotState(row, ko);
+}
+
 export function SelectedRobot({
   frame,
   clip,
@@ -249,7 +323,11 @@ export function SelectedRobot({
   const speed = clip && frame ? replaySpeed(clip, frame.tick, slot) : undefined;
 
   return (
-    <div className="oh-focus" data-held={robot.held}>
+    <div
+      className="oh-focus"
+      data-held={robot.held}
+      data-equipped={!!row.equipment}
+    >
       <div className="oh-subject">
         <button
           aria-label={ko ? "이전 로봇" : "Previous robot"}
@@ -268,18 +346,30 @@ export function SelectedRobot({
         </button>
         <b className={robot.held ? "oh-danger" : ""}>
           {frame.kind === "preview" && !robot.held
-            ? loadDetail(frame, slot, ko)
+            ? row.equipment
+              ? equipmentDetail(row, ko)
+              : loadDetail(frame, slot, ko)
             : robotState(row, ko)}
         </b>
       </div>
       <div className="oh-facts">
+        {row.equipment && (
+          <span className="oh-battery" data-charging={row.phase === "charge"}>
+            {row.phase === "charge" ? (
+              <BatteryCharging size={14} />
+            ) : (
+              <BatteryMedium size={14} />
+            )}
+            {row.equipment.battery.toFixed(1)}%
+          </span>
+        )}
         {speed !== undefined && (
           <span>
             <Gauge size={14} />
             {speed.toFixed(2)} m/s
           </span>
         )}
-        <span>
+        <span className="oh-goal">
           <Target size={13} />
           {ko ? "목표" : "Goal"} ({robot.goal.join(", ")})
         </span>

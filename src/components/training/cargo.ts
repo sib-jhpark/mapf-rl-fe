@@ -283,6 +283,46 @@ function pallet() {
   return { frame, timber, cartons };
 }
 
+// At the centre's full-map scale the casters, labels and fasteners are
+// subpixel. Keep the distinctive load outlines, colours and floor contacts.
+function distantLoads() {
+  const cart: Parts = [],
+    rack: Parts = [],
+    pallet: Parts = [];
+  for (const parts of [cart, rack, pallet]) {
+    box(parts, parts === cart ? steel : navy, 0, 0.38, 0, 0.89, 0.04, 0.82);
+    for (const x of signs)
+      for (const z of signs)
+        box(parts, navy, x * 0.37, 0.18, z * 0.38, 0.07, 0.36, 0.06);
+  }
+  for (const side of signs) {
+    box(cart, steel, side * 0.418, 1.087, 0, 0.04, 0.04, 0.77);
+    for (const end of signs) {
+      box(cart, steel, side * 0.418, 0.74, end * 0.37, 0.034, 0.7, 0.034);
+      box(rack, cobalt, side * 0.418, 0.85, end * 0.38, 0.05, 0.94, 0.05);
+    }
+    box(pallet, black, side * 0.267, 0.953, 0, 0.035, 0.012, 0.673);
+  }
+  box(cart, 0x206acc, 0, 0.675, 0, 0.76, 0.54, 0.66);
+  box(cart, amber, 0, 0.954, 0, 0.043, 0.014, 0.69);
+  for (let i = 0; i < 3; i++) {
+    box(rack, orange, 0, 0.39 + i * 0.305, 0, 0.84, 0.05, 0.81);
+    box(
+      rack,
+      i === 2 ? 0xfff2c8 : 0xe1b38d,
+      0,
+      0.53 + i * 0.305,
+      0,
+      0.74,
+      0.23,
+      0.72,
+    );
+  }
+  box(pallet, 0xc99558, 0, 0.448, 0, 0.87, 0.096, 0.77);
+  box(pallet, 0xeabe87, 0, 0.72, 0, 0.76, 0.45, 0.65);
+  return [cart, rack, pallet];
+}
+
 function liftPlate() {
   const plate: Parts = [],
     pistons: Parts = [];
@@ -376,6 +416,13 @@ function buildCargo(group: THREE.Group) {
       batch("Pallet cases", palletLoad.cartons, paper),
     ],
   ];
+  const distant = distantLoads().map((parts, i) =>
+    batch(
+      ["Distant trolley", "Distant rack", "Distant pallet"][i],
+      parts,
+      paint,
+    ),
+  );
   const plate = batch("Lift plate", jack.plate, metal);
   const pistons = batch("Telescoping lift", jack.pistons, metal);
   const shadows = batch(
@@ -398,12 +445,17 @@ function buildCargo(group: THREE.Group) {
       depthWrite: false,
     }),
   );
-  const batches = [...loads.flat(), plate, pistons, shadows, cast];
+  const batches = [...loads.flat(), ...distant, plate, pistons, shadows, cast];
   const envelope = new THREE.Sphere(new THREE.Vector3(), 1.65);
-  const rise = new Float32Array(24);
+  const rise = new Float32Array(plate.instanceMatrix.count);
   const pose = new THREE.Matrix4();
   const length = new THREE.Vector3(1, 1, 1);
-  return (frame: TrainingFrame, map: Bounds, frustum: THREE.Frustum) => {
+  return (
+    frame: TrainingFrame,
+    map: Bounds,
+    frustum: THREE.Frustum,
+    eye?: THREE.Vector3,
+  ) => {
     rise.fill(0);
     for (const mesh of batches) mesh.count = 0;
     for (const [kind, x, y, yaw, lift, owner, extension] of frame.cargo!) {
@@ -412,7 +464,13 @@ function buildCargo(group: THREE.Group) {
       envelope.center.set(p.x, 0.55, p.z);
       if (!frustum.intersectsSphere(envelope)) continue;
       pose.makeRotationY(yaw).setPosition(p.x, liftTravel * lift, p.z);
-      for (const mesh of loads[kind - 1]) mesh.setMatrixAt(mesh.count++, pose);
+      if (eye && eye.distanceToSquared(envelope.center) > 16 * 16) {
+        const mesh = distant[kind - 1];
+        mesh.setMatrixAt(mesh.count++, pose);
+      } else {
+        for (const mesh of loads[kind - 1])
+          mesh.setMatrixAt(mesh.count++, pose);
+      }
       pose.setPosition(p.x, 0.007, p.z);
       shadows.setMatrixAt(shadows.count++, pose);
       const elevation = (kind === 2 ? 0.81 : 0.65) + liftTravel * lift;
@@ -420,6 +478,8 @@ function buildCargo(group: THREE.Group) {
       cast.setMatrixAt(cast.count++, pose);
     }
     frame.robots.forEach((robot, i) => {
+      // Only the original lift platforms accept these three load types.
+      if (i >= rise.length) return;
       const { x, z } = scenePosition(map, robot);
       envelope.center.set(x, 0.3, z);
       if (!frustum.intersectsSphere(envelope)) return;
@@ -434,8 +494,10 @@ function buildCargo(group: THREE.Group) {
         pistons.setMatrixAt(pistons.count++, pose);
       }
     });
-    for (const mesh of batches)
-      if (mesh.count) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of batches) {
+      mesh.visible = mesh.count > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+    }
   };
 }
 
@@ -443,11 +505,16 @@ export function createCargo() {
   const group = new THREE.Group();
   group.name = "Preview load handling";
   let render: ReturnType<typeof buildCargo> | undefined;
-  function update(frame: TrainingFrame, map: Bounds, frustum: THREE.Frustum) {
+  function update(
+    frame: TrainingFrame,
+    map: Bounds,
+    frustum: THREE.Frustum,
+    eye?: THREE.Vector3,
+  ) {
     group.visible = !!frame.cargo?.length;
     if (!group.visible) return;
     render ??= buildCargo(group);
-    render(frame, map, frustum);
+    render(frame, map, frustum, eye);
   }
   return { group, update };
 }

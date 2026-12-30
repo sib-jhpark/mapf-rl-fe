@@ -28,7 +28,11 @@ import {
   Minimize,
   Timer,
   List,
+  BatteryCharging,
+  PackageCheck,
+  Warehouse,
 } from "lucide-react";
+import { isCenterFrame } from "./centerDemo.ts";
 import type { Quality } from "./quality.ts";
 import type {
   TrainingFrame,
@@ -41,8 +45,16 @@ import { TransportBar, clock, type Transport } from "./TransportBar.tsx";
 import "./observer.css";
 
 const number = (value: number) => String(value).padStart(2, "0");
-const icons = [Truck, ShoppingCart, Rows3, Boxes, Package];
-const names = ["", "Cart", "Rack", "Pallet", "Box"];
+const chapters = [
+  { id: 4, Icon: Package, ko: "컨베이어 입고", en: "Infeed" },
+  { id: 7, Icon: PackageCheck, ko: "컨베이어 출고", en: "Outfeed" },
+  { id: 5, Icon: Warehouse, ko: "고층 랙 적치", en: "Putaway" },
+  { id: 8, Icon: Forklift, ko: "고층 랙 피킹", en: "Retrieval" },
+  { id: 6, Icon: BatteryCharging, ko: "자동 충전", en: "Charge" },
+  { id: 1, Icon: ShoppingCart, ko: "대차", en: "Cart" },
+  { id: 2, Icon: Rows3, ko: "이동식 랙", en: "Rack" },
+  { id: 3, Icon: Boxes, ko: "팔레트", en: "Pallet" },
+];
 type HudProps = {
   ko: boolean;
   surface: ReactNode;
@@ -118,6 +130,8 @@ export function ObserverHud(props: HudProps) {
   const held = rows.filter((r) => r.phase === "held");
   const nextHeld = held.find((r) => r.slot > slot) ?? held[0];
   const carrying = rows.filter((r) => r.phase === "carry").length;
+  const charging = rows.filter((r) => r.phase === "charge");
+  const center = frame && isCenterFrame(frame);
   const handling = rows.filter((r) =>
     ["lift", "engage", "pick", "place"].includes(r.phase),
   ).length;
@@ -281,6 +295,12 @@ export function ObserverHud(props: HudProps) {
                     <MoveDown size={16} />
                     {ko ? "하역" : "Handling"} <b>{handling}</b>
                   </span>
+                  {center && (
+                    <span className="oh-charge">
+                      <BatteryCharging size={16} />
+                      {ko ? "충전" : "Charging"} <b>{charging.length}</b>
+                    </span>
+                  )}
                 </>
               ) : (
                 <span className="oh-scene">
@@ -435,29 +455,21 @@ export function ObserverHud(props: HudProps) {
                   <>
                     <b>{ko ? "시연 장면 이동" : "Demo chapters"}</b>
                     <div className="oh-chapters">
-                      {[1, 2, 3, 4].map((k) => {
-                        const Icon = icons[k];
-                        return (
-                          <button
-                            key={k}
-                            onClick={() => {
-                              props.jump(k);
-                              setPanel(null);
-                            }}
-                          >
-                            <Icon size={15} />
-                            {ko
-                              ? [
-                                  "",
-                                  "대차",
-                                  "이동식 랙",
-                                  "팔레트",
-                                  "상자 이송",
-                                ][k]
-                              : names[k]}
-                          </button>
-                        );
-                      })}
+                      {chapters.map(
+                        ({ id, Icon, ko: korean, en }) =>
+                          (center || id <= 4) && (
+                            <button
+                              key={id}
+                              onClick={() => {
+                                props.jump(id);
+                                setPanel(null);
+                              }}
+                            >
+                              <Icon size={15} />
+                              {ko ? korean : en}
+                            </button>
+                          ),
+                      )}
                     </div>
                   </>
                 )}

@@ -24,6 +24,8 @@ import {
   type Display,
 } from "./playback.ts";
 import { openPlan } from "./trainingPlan.ts";
+import { distributionPreview } from "./centerDemo.ts";
+import { centerCount, centerZones } from "./centerLayout.ts";
 import {
   LivePlayback,
   livePacket,
@@ -50,7 +52,7 @@ type Props = {
 async function preview(signal: AbortSignal) {
   const response = await fetch("/models/preview-24.json", { signal });
   if (!response.ok) throw new Error("Warehouse preview unavailable");
-  return adaptTrajectory(await response.json(), "preview");
+  return distributionPreview(adaptTrajectory(await response.json(), "preview"));
 }
 
 export function TrainingMap({
@@ -161,6 +163,7 @@ export function TrainingMap({
     request
       .then((value) => {
         if (c.signal.aborted) return;
+        if (source === "preview") setSelected(centerZones[0].roller);
         setClip(value);
         setSample(poseAt(value, 0));
       })
@@ -477,8 +480,8 @@ export function TrainingMap({
   }
   const stopped = playing ? paused : !!frozen;
   const headings = ko
-    ? ["24대 시연", "실시간", "DEV 재생"]
-    : ["24 AMR demo", "Live", "DEV replay"];
+    ? [`물류센터 시연 · ${centerCount}대`, "실시간", "DEV 재생"]
+    : [`${centerCount} AMR demo`, "Live", "DEV replay"];
   const demo = source === "preview";
   const sourceName = demo
     ? ko
