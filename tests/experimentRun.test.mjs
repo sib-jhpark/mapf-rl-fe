@@ -5,6 +5,7 @@ import {
   defaultSettings,
   inRange,
   limits,
+  reconcileActive,
   runConfig,
   settingsFrom,
   workloadFrom,
@@ -73,4 +74,26 @@ test("shared training field limits reject empty, fractional and out of range inp
     for (const n of [NaN, range.min - 1, range.max + 1, range.min + 0.5])
       assert(!inRange(n, range));
   }
+});
+
+test("unchanged polls retain the sample, while run, status and frame changes propagate", () => {
+  const idle = { available: true, busy: false, run: null };
+  assert.equal(reconcileActive(undefined, idle), idle);
+  assert.equal(reconcileActive(idle, { ...idle }), idle);
+  const run = { runId: "a", status: "RUNNING", progress: { seq: 12 } };
+  const active = { ...idle, busy: true, run };
+  assert.equal(reconcileActive(active, structuredClone(active)), active);
+  for (const next of [
+    idle,
+    { ...active, available: false },
+    { ...active, busy: false },
+    ...[
+      { runId: "b" },
+      { status: "STOPPING" },
+      { error: "failed" },
+      { progress: { seq: 13 } },
+      { progress: null },
+    ].map((change) => ({ ...active, run: { ...run, ...change } })),
+  ])
+    assert.equal(reconcileActive(active, next), next);
 });

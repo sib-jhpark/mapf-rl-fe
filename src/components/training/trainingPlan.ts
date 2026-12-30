@@ -21,6 +21,7 @@ import {
 import type { CameraOptions, Display } from "./playback.ts";
 import {
   fulfillmentPlanHome,
+  overviewCellPixels,
   trainingBounds,
   planPoint,
   labYaw,
@@ -88,7 +89,6 @@ export function openPlan(
   // Measure label widths once per ID, including the changing rack level.
   const widths = new Map<string, number>();
   const ink = floor.getContext("2d")!;
-  let step = 64;
   let picks: { x: number; y: number }[] = [];
   let hit = 0;
   let interactive = false,
@@ -196,10 +196,16 @@ export function openPlan(
     style: string,
     dark: boolean,
     detailed: boolean,
+    overviewPixels: number,
   ) {
     const center = isCenterFrame(frame);
     const fc = isFulfillment(frame);
+    const grid = grids.get(frame.free);
+    const pixels =
+      style === "classic" || detailed ? 96 : grid ? overviewPixels : 36;
     const prefix =
+      pixels +
+      "|" +
       style +
       "|" +
       dark +
@@ -209,7 +215,9 @@ export function openPlan(
       (fc ? detailed + "|" : "");
     if (free === frame.free && key.startsWith(prefix)) return;
     free = frame.free;
-    const id = fc ? prefix : prefix + JSON.stringify(free);
+    const id = fc
+      ? prefix
+      : prefix + (grid ? grid.rows.join("\n") : JSON.stringify(free));
     if (key === id) return;
     key = id;
 
@@ -218,14 +226,11 @@ export function openPlan(
     // The full-centre overview occupies about 16 CSS pixels per cell.
     // Only allocate the large detailed texture when zoomed in.
     const margin = fc ? 10 : center ? -outside : 0;
-    step = fc
+    const step = fc
       ? detailed
         ? 34
         : 16
-      : Math.min(
-          style !== "classic" && !detailed ? 36 : 96,
-          4096 / Math.max(w, h + margin * 2),
-        );
+      : Math.min(pixels, 4096 / Math.max(w, h + margin * 2));
     floor.width = Math.max(1, Math.round(w * step));
     floor.height = Math.max(1, Math.round((h + margin * 2) * step));
     ink.setTransform(step, 0, 0, step, 0, margin * step);
@@ -262,7 +267,6 @@ export function openPlan(
     }
     if (style !== "classic") {
       controlFloor(ink, bounds, free, center, dark, sparse, detailed);
-      const grid = grids.get(free);
       if (grid) {
         const px = detailed ? 32 : 18;
         ink.save();
@@ -528,7 +532,13 @@ export function openPlan(
     );
     const scale = camera.scale;
     const detailed = camera.zoom >= 2;
-    layout(frame, control ? "control" + detailed : "classic", dark, detailed);
+    layout(
+      frame,
+      control ? "control" + detailed : "classic",
+      dark,
+      detailed,
+      overviewCellPixels(fit, ratio),
+    );
     const z = Math.round(camera.zoom * 100);
     if (z !== percent) {
       percent = z;

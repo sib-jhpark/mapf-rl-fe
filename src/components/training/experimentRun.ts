@@ -93,6 +93,28 @@ export interface Run {
   latestCapa?: number;
   trend?: { method: string; capa: number }[];
 }
+export interface Active {
+  available: boolean;
+  busy: boolean;
+  run?: Run;
+}
+
+// A run's configuration is immutable and its worker numbers every publication.
+export function reconcileActive(
+  previous: Active | undefined,
+  next: Active,
+): Active {
+  return previous &&
+    previous.available === next.available &&
+    previous.busy === next.busy &&
+    previous.run?.runId === next.run?.runId &&
+    previous.run?.status === next.run?.status &&
+    previous.run?.error === next.run?.error &&
+    previous.run?.progress?.seq === next.run?.progress?.seq
+    ? previous
+    : next;
+}
+
 export const num = (v?: number | null) =>
   v != null && Number.isFinite(v) ? v.toFixed(1) : "—";
 const labels: Record<string, string> = {

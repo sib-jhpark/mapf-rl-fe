@@ -37,6 +37,13 @@ export function fulfillmentOverview(fovDegrees: number, slope: number) {
   };
 }
 
+// An overview can zoom up to 2x before switching to detailed artwork.
+// Use discrete sizes so resizing within a band keeps the cached floor.
+export function overviewCellPixels(fit: number, pixelRatio: number) {
+  const required = 2 * fit * pixelRatio;
+  return required <= 9 ? 9 : required <= 18 ? 18 : 36;
+}
+
 // The lab puts metre coordinates at cell centres. A raster starts at its SW edge.
 export function trainingBounds(free: TrainingFrame["free"]): MapDimensions {
   const grid = grids.get(free);

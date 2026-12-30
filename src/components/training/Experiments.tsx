@@ -8,6 +8,7 @@ import {
   validFrame,
   maxExperimentCells,
   type TrainingFrame,
+  type TrainingProgress,
   type Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
@@ -35,6 +36,8 @@ import {
   runConfig,
   settingsFrom,
   workloadFrom,
+  reconcileActive,
+  type Active,
   type Run,
 } from "./experimentRun.ts";
 import {
@@ -47,11 +50,6 @@ import {
 } from "./experimentMap.ts";
 import "./experiments.css";
 
-interface Active {
-  available: boolean;
-  busy: boolean;
-  run?: Run;
-}
 export function Experiments() {
   const ko = useAppConfig().language === "ko",
     t = (k: string, e: string) => (ko ? k : e);
@@ -152,7 +150,7 @@ export function Experiments() {
         }
         if (changed || previous?.status !== a.run?.status) reload((i) => i + 1);
         previous = a.run;
-        setActive(a);
+        setActive((previous) => reconcileActive(previous, a));
         offline("");
       } catch (e) {
         if (!c.signal.aborted) offline(String(e));
@@ -251,6 +249,21 @@ export function Experiments() {
     };
     return validFrame(f, maxExperimentCells) ? f : null;
   }, [busy, current, free, preview, progress, seconds, validTime]);
+  // Settings and results can change without a new sample for the viewport.
+  const mapProgress = useMemo<TrainingProgress>(
+    () => ({
+      stage: "EVALUATE",
+      caseIndex: progress?.caseIndex ?? 0,
+      caseTotal: progress?.caseTotal ?? 0,
+      seq: progress?.seq ?? 0,
+      updatedAt: new Date().toISOString(),
+      generation: progress?.generation ?? 0,
+      parentGeneration: 0,
+      results: [],
+      frame,
+    }),
+    [frame, progress],
+  );
   async function launch(mode: "train" | "compare", list: string[]) {
     if (!current || !preview || (mode === "train" ? trainDisabled : disabled))
       return;
@@ -565,17 +578,7 @@ export function Experiments() {
                 {stopButton}
               </>
             }
-            progress={{
-              stage: "EVALUATE",
-              caseIndex: progress?.caseIndex ?? 0,
-              caseTotal: progress?.caseTotal ?? 0,
-              seq: progress?.seq ?? 0,
-              updatedAt: new Date().toISOString(),
-              generation: progress?.generation ?? 0,
-              parentGeneration: 0,
-              results: [],
-              frame,
-            }}
+            progress={mapProgress}
           >
             {trainingSettings(true)}
             <section className="experiment-links grid grid-cols-3 gap-1">

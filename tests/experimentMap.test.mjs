@@ -6,7 +6,10 @@ import {
   importMap,
   checkGrid,
 } from "../src/components/training/experimentMap.ts";
-import { trainingBounds } from "../src/components/training/geometry.ts";
+import {
+  overviewCellPixels,
+  trainingBounds,
+} from "../src/components/training/geometry.ts";
 import { adaptTrajectory } from "../src/contracts/adapters/localTraining.ts";
 
 test("experiment rows preserve outer walls, racks, and north-up coordinates", () => {
@@ -83,4 +86,12 @@ test("view availability reflects map origin and the 3D warehouse budget", () => 
     experimentViews({ builtin: true, rows: [...rows, rows[0]] }),
     { classic: true, spatial: false },
   );
+});
+
+test("overview textures cover the 2x detail threshold and respect the previous cap", () => {
+  assert.equal(overviewCellPixels(4, 1), 9);
+  assert.equal(overviewCellPixels(5.14, 1), 18);
+  assert.equal(overviewCellPixels(9, 1), 18);
+  assert.equal(overviewCellPixels(5.14, 2), 36);
+  assert.equal(overviewCellPixels(60, 2), 36);
 });
