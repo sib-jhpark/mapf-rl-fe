@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
 
 export function NodeMoveConfirmation({ nodeId }: { nodeId: number }) {

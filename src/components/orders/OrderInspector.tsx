@@ -1,25 +1,8 @@
 import React, { useState } from "react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
-import {
-  Box,
-  Bot,
-  Flag,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  RotateCcw,
-  X,
-  Copy,
-  Check,
-  Activity,
-  Layers,
-  Sparkles,
-  Sliders,
-  Send,
-  Zap,
-} from "lucide-react";
-import { formatStateAge, formatUtcIso } from "../../utils/time/time.ts";
+import { Bot, Flag, Copy, Check, Activity } from "lucide-react";
+import { formatStateAge } from "../../utils/time/time.ts";
 import { formatShortId, copyToClipboard } from "../../utils/ids/ids.ts";
 import type { OrderLifecycleState } from "../../domain/order/types.ts";
 
@@ -27,14 +10,9 @@ export interface OrderInspectorProps {
   embedded?: boolean;
 }
 
-export const OrderInspector: React.FC<OrderInspectorProps> = ({
-  embedded = false,
-}) => {
+export const OrderInspector: React.FC<OrderInspectorProps> = () => {
   const { t } = useAppConfig();
   const {
-    snapshot,
-    selectedOrderId,
-    setSelectedOrderId,
     selectedOrder,
     setSelectedRobotId,
     setActionDialogTarget,

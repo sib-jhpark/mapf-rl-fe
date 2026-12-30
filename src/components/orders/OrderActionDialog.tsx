@@ -1,17 +1,7 @@
 import React, { useState } from "react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
-import {
-  AlertTriangle,
-  ShieldAlert,
-  Pause,
-  Play,
-  RotateCcw,
-  X,
-  CheckCircle2,
-  RefreshCw,
-  Zap,
-} from "lucide-react";
+import { AlertTriangle, X, CheckCircle2, RefreshCw, Zap } from "lucide-react";
 import type { PendingMutation } from "../../domain/mutation/types.ts";
 
 export const OrderActionDialog: React.FC = () => {

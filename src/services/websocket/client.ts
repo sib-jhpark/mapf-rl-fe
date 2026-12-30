@@ -95,21 +95,18 @@ export class CoreWsClient {
         }
       };
 
-      this.socket.onerror = (event: Event) => {
+      this.socket.onerror = () => {
         const error = new Error("WebSocket transport error");
         this.onErrorCallback?.(error);
       };
 
-      this.socket.onclose = (event: CloseEvent) => {
+      this.socket.onclose = () => {
         this.socket = null;
         this.clearTimers();
 
-        if (!this.isManuallyClosed) {
-          this.setState("Disconnected");
-          this.scheduleReconnect();
-        } else {
-          this.setState("Disconnected");
-        }
+        const reconnect = !this.isManuallyClosed;
+        this.setState("Disconnected");
+        if (reconnect) this.scheduleReconnect();
       };
     } catch (err: unknown) {
       this.setState("Failed");

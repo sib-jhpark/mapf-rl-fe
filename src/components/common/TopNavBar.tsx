@@ -1,23 +1,8 @@
 import React from "react";
 import { pagePaths, type NavTab } from "../../app/navigation.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
-import {
-  useOperations,
-  FixtureMode,
-} from "../../app/providers/OperationsContext.tsx";
-import {
-  Sun,
-  Moon,
-  Globe,
-  Radio,
-  RefreshCw,
-  Layers,
-  Database,
-  Box,
-  FileText,
-  HelpCircle,
-  Zap,
-} from "lucide-react";
+import { useOperations } from "../../app/providers/OperationsContext.tsx";
+import { Sun, Moon, Globe, Radio, RefreshCw, Database } from "lucide-react";
 
 interface TopNavBarProps {
   currentTab: NavTab;
@@ -39,8 +24,6 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
     setMockScenario,
     connectionState,
   } = useOperations();
-
-  const env = import.meta.env.VITE_MAPF_PUBLIC_ENVIRONMENT || "LOCAL";
 
   const freshness = snapshot?.freshness || "DISCONNECTED";
   const robots = snapshot?.robots || [];

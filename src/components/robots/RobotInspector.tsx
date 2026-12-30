@@ -9,17 +9,11 @@ import {
   Bot,
   Copy,
   Check,
-  Compass,
-  Cpu,
   ShieldAlert,
   Wifi,
   WifiOff,
-  Clock,
-  Box,
-  Layers,
   MapPin,
   Activity,
-  ArrowUpRight,
   Sparkles,
   Zap,
   PauseCircle,
@@ -34,15 +28,7 @@ import {
   formatCoordinates,
   yawToDegrees,
 } from "../../utils/coordinates/coordinates.ts";
-import {
-  formatAngleRadians,
-  formatDistanceMeters,
-} from "../../utils/units/units.ts";
-import {
-  formatSimulationTime,
-  formatUtcIso,
-  formatStateAge,
-} from "../../utils/time/time.ts";
+import { formatSimulationTime, formatStateAge } from "../../utils/time/time.ts";
 import { formatShortId, copyToClipboard } from "../../utils/ids/ids.ts";
 import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 

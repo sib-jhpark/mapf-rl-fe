@@ -10,7 +10,6 @@ import {
   isMegaPillarCell,
   isMegaRackCell,
   MEGA_RACK_COLS,
-  MEGA_BAY_NAMES,
 } from "../../contracts/fixtures/largeWarehouseMap.ts";
 
 /**

@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
 import { RobotList } from "../robots/RobotList.tsx";
-import { RobotInspector } from "../robots/RobotInspector.tsx";
 import { OrderList, STORAGE_KEY_CLEARED_ORDERS } from "../orders/OrderList.tsx";
-import { Bot, Activity, Box } from "lucide-react";
+import { Bot, Box } from "lucide-react";
 
 export type SidebarTab = "fleet" | "orders";
 

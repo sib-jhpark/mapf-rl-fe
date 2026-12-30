@@ -7,45 +7,28 @@ import { useOperations } from "../../app/providers/OperationsContext.tsx";
 import {
   Bot,
   Search,
-  Wifi,
   WifiOff,
   Box,
-  Compass,
   MapPin,
   X,
   Zap,
   Battery,
   ShieldAlert,
-  Clock,
   Copy,
   Check,
   ChevronDown,
   ChevronUp,
   Cpu,
-  ArrowUpRight,
-  Sparkles,
   Inbox,
   Package,
   Boxes,
   PauseCircle,
-  Activity,
-  AlertTriangle,
 } from "lucide-react";
 import {
   worldToCell,
   cellToNodeId,
   formatCoordinates,
-  yawToDegrees,
 } from "../../utils/coordinates/coordinates.ts";
-import {
-  formatAngleRadians,
-  formatDistanceMeters,
-} from "../../utils/units/units.ts";
-import {
-  formatSimulationTime,
-  formatUtcIso,
-  formatStateAge,
-} from "../../utils/time/time.ts";
 import { formatShortId, copyToClipboard } from "../../utils/ids/ids.ts";
 import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 import type { Robot } from "../../domain/robot/types.ts";
@@ -64,9 +47,7 @@ const InlineRobotInspector: React.FC<InlineRobotInspectorProps> = ({
   robot,
   onClose,
 }) => {
-  const { t } = useAppConfig();
   const { snapshot } = useOperations();
-  const [copiedId, setCopiedId] = useState<boolean>(false);
   const [copiedDigest, setCopiedDigest] = useState<boolean>(false);
 
   const map = snapshot?.map;
@@ -87,13 +68,6 @@ const InlineRobotInspector: React.FC<InlineRobotInspectorProps> = ({
   const goalAssignment = assignedOrder?.assignments.find(
     (a) => a.robotId === robot.id,
   );
-
-  const handleCopyId = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    await copyToClipboard(robot.id);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 1800);
-  };
 
   const handleCopyDigest = async (e: React.MouseEvent, digest: string) => {
     e.stopPropagation();

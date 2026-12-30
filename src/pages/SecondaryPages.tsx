@@ -1,48 +1,27 @@
 import { Experiments } from "../components/training/Experiments.tsx";
 import React, { useState } from "react";
-import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
 import {
   Box,
   Layers,
-  Radio,
-  FileText,
   Play,
   Pause,
   RotateCcw,
-  FastForward,
-  CheckCircle2,
-  AlertTriangle,
   ShieldAlert,
-  Bot,
-  Flag,
-  Clock,
   Sparkles,
-  Sliders,
-  BarChart3,
-  Search,
-  Filter,
   Plus,
-  ArrowRight,
-  TrendingUp,
   Activity,
-  Check,
-  Copy,
 } from "lucide-react";
 import { OrderList } from "../components/orders/OrderList.tsx";
 import { OrderInspector } from "../components/orders/OrderInspector.tsx";
 import { OrderActionDialog } from "../components/orders/OrderActionDialog.tsx";
 import { IncidentCenter } from "../components/incidents/IncidentCenter.tsx";
-import { formatStateAge } from "../utils/time/time.ts";
 
 /* -------------------------------------------------------------------------- */
 /* 1. OrdersPage: Order Dispatch Matrix & Lifecycle Operations                */
 /* -------------------------------------------------------------------------- */
 export const OrdersPage: React.FC = () => {
-  const { t } = useAppConfig();
-  const { snapshot, setSelectedRobotId, setIsOrderModalOpen } = useOperations();
-  const [filterState, setFilterState] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const { snapshot, setIsOrderModalOpen } = useOperations();
 
   const orders = snapshot?.orders || [];
   const executingOrders = orders.filter((o) => o.state === "Executing");

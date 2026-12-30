@@ -8,10 +8,7 @@ import {
   cellToNodeId,
   formatCoordinates,
 } from "../../utils/coordinates/coordinates.ts";
-import {
-  formatAngleRadians,
-  formatDistanceMeters,
-} from "../../utils/units/units.ts";
+import { formatAngleRadians } from "../../utils/units/units.ts";
 import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 import { MapCanvasHeader } from "./MapCanvasHeader.tsx";
 import {
@@ -191,17 +188,6 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
   const resolution = map?.resolutionMeters || 1.0;
   const origin = map?.origin || { xMeters: 0, yMeters: 0 };
   const widthCells = map?.widthCells || 32;
-  const heightCells = map?.heightCells || 20;
-
-  const blockedCount = useMemo(
-    () => map?.cells?.filter((c) => c === 1).length || 0,
-    [map?.cells],
-  );
-  const traversableCount = useMemo(
-    () => map?.cells?.filter((c) => c === 0).length || 0,
-    [map?.cells],
-  );
-
   const stationNodes = useMemo(() => {
     if (!topology) return [];
     return topology.nodes.filter(

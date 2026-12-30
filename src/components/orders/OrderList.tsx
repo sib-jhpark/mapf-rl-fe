@@ -4,20 +4,7 @@ import React, { useState } from "react";
 import { OrderCreateForm } from "./OrderCreateForm.tsx";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
-import {
-  Box,
-  Flag,
-  Bot,
-  Clock,
-  ArrowRight,
-  CheckCircle2,
-  Plus,
-  RotateCcw,
-  XCircle,
-  Activity,
-  Trash2,
-  Layers,
-} from "lucide-react";
+import { Box, Flag, Bot, Clock, Plus, Trash2, Layers } from "lucide-react";
 import { formatStateAge } from "../../utils/time/time.ts";
 
 export const STORAGE_KEY_CLEARED_ORDERS = "mapf_cleared_order_ids";

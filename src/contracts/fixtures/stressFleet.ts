@@ -18,8 +18,6 @@ export function generateStressSnapshot(
   count: number,
   baseMap: RasterMap,
 ): AuthoritativeSnapshot {
-  const widthCells = baseMap.widthCells;
-  const heightCells = baseMap.heightCells;
   const resolution = baseMap.resolutionMeters;
   const origin = baseMap.origin;
 

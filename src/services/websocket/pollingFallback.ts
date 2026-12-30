@@ -2,7 +2,7 @@
  * 5-second REST polling fallback manager when WebSocket streaming is unavailable.
  */
 
-import { defaultApiClient, ProblemError } from "../api/client.ts";
+import { defaultApiClient } from "../api/client.ts";
 import { adaptOperationsSnapshot } from "../../contracts/adapters/snapshotAdapter.ts";
 import type { AuthoritativeSnapshot } from "../../domain/snapshot/types.ts";
 

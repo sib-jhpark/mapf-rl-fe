@@ -9,24 +9,14 @@ import {
   CheckCircle2,
   X,
   Search,
-  Filter,
   Bot,
-  Box,
-  RotateCcw,
-  Check,
   Zap,
   Trash2,
 } from "lucide-react";
-import {
-  formatStateAge,
-  formatSimulationTime,
-  formatUtcIso,
-} from "../../utils/time/time.ts";
+import { formatStateAge, formatSimulationTime } from "../../utils/time/time.ts";
 import type {
-  Incident,
   IncidentCategory,
   IncidentSeverity,
-  IncidentStatus,
 } from "../../domain/incident/types.ts";
 
 export const STORAGE_KEY_CLEARED_INCIDENTS = "mapf_cleared_incident_ids";
@@ -46,10 +36,8 @@ export const IncidentCenter: React.FC<IncidentCenterProps> = ({
     selectedIncidentId,
     setSelectedIncidentId,
     setSelectedRobotId,
-    setActionDialogTarget,
     acknowledgeIncident,
     resolveIncident,
-    transportMode,
   } = useOperations();
 
   const [filterStatus, setFilterStatus] = useState<string>("ACTIVE");

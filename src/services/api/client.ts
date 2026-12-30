@@ -440,7 +440,7 @@ export class CoreApiClient {
    * Reassigns robot / goal targets on an active order.
    */
   async reassignOrder(
-    payload: ReassignOrderRequest,
+    _payload: ReassignOrderRequest,
     options: MutationRequestOptions,
   ): Promise<MutationOutcome> {
     return this.unsupportedMutation("REASSIGN_ORDER", options.requestId);
@@ -450,7 +450,7 @@ export class CoreApiClient {
    * Emits an instant action to a robot (PAUSE, RESUME, ESTOP, CLEAR_ESTOP).
    */
   async sendInstantAction(
-    payload: InstantActionRequest,
+    _payload: InstantActionRequest,
     options: MutationRequestOptions,
   ): Promise<MutationOutcome> {
     return this.unsupportedMutation("INSTANT_ACTION", options.requestId);
@@ -460,7 +460,7 @@ export class CoreApiClient {
    * Acknowledges an active operational incident.
    */
   async acknowledgeIncident(
-    payload: IncidentActionRequest,
+    _payload: IncidentActionRequest,
     options: MutationRequestOptions,
   ): Promise<MutationOutcome> {
     return this.unsupportedMutation("ACKNOWLEDGE_INCIDENT", options.requestId);
@@ -470,7 +470,7 @@ export class CoreApiClient {
    * Marks an incident as resolved.
    */
   async resolveIncident(
-    payload: IncidentActionRequest,
+    _payload: IncidentActionRequest,
     options: MutationRequestOptions,
   ): Promise<MutationOutcome> {
     return this.unsupportedMutation("RESOLVE_INCIDENT", options.requestId);

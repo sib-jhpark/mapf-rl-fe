@@ -6,18 +6,17 @@ import type { StreamEnvelope } from "../../domain/event/types.ts";
 
 export interface BoundedBufferOptions {
   maxCapacity?: number;
+  /** @deprecated Only capacity is enforced. Events are never dropped by age. */
   maxAgeMs?: number;
 }
 
 export class BoundedEventBuffer {
   private readonly maxCapacity: number;
-  private readonly maxAgeMs: number;
   private buffer: StreamEnvelope[] = [];
   private overflowDetected: boolean = false;
 
   constructor(options: BoundedBufferOptions = {}) {
     this.maxCapacity = options.maxCapacity ?? 5000;
-    this.maxAgeMs = options.maxAgeMs ?? 15 * 60 * 1000; // 15 minutes
   }
 
   /**

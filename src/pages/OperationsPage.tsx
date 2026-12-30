@@ -14,14 +14,10 @@ import {
 import { OrderActionDialog } from "../components/orders/OrderActionDialog.tsx";
 import { IncidentCenter } from "../components/incidents/IncidentCenter.tsx";
 import {
-  Maximize2,
-  Minimize2,
   RotateCcw,
   Sliders,
   PanelRightClose,
   PanelRightOpen,
-  GripVertical,
-  GripHorizontal,
   MoveDiagonal,
 } from "lucide-react";
 
@@ -83,7 +79,6 @@ export const OperationsPage: React.FC = () => {
   // Resizing state
   const [isResizingWidth, setIsResizingWidth] = useState(false);
   const [isResizingHeight, setIsResizingHeight] = useState(false);
-  const [isResizingCorner, setIsResizingCorner] = useState(false);
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
 
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -250,7 +245,6 @@ export const OperationsPage: React.FC = () => {
   const startCornerResize = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
       e.preventDefault();
-      setIsResizingCorner(true);
       document.body.style.userSelect = "none";
       document.body.style.cursor = "nwse-resize";
 
@@ -297,7 +291,6 @@ export const OperationsPage: React.FC = () => {
       };
 
       const onMouseUp = () => {
-        setIsResizingCorner(false);
         document.body.style.userSelect = "";
         document.body.style.cursor = "";
         window.removeEventListener("mousemove", onMouseMove);

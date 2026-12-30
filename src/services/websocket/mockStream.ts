@@ -8,8 +8,7 @@ import type { AuthoritativeSnapshot } from "../../domain/snapshot/types.ts";
 import { advanceStressMotion } from "../../contracts/fixtures/stressFleet.ts";
 import type { MapTopology } from "../../domain/map/types.ts";
 import type { Robot } from "../../domain/robot/types.ts";
-import type { Order, OrderLifecycleState } from "../../domain/order/types.ts";
-import type { Incident } from "../../domain/incident/types.ts";
+import type { OrderLifecycleState } from "../../domain/order/types.ts";
 
 export type MockScenario =
   | "nominal_10hz"
@@ -31,8 +30,6 @@ export interface MockStreamOptions {
 }
 
 export class MockStreamEngine {
-  private readonly intervalMs: number;
-  private timer: any = null;
   private isRunning: boolean = false;
   private scenario: MockScenario = "nominal_10hz";
   private currentSeq: number = 1420;
@@ -45,25 +42,14 @@ export class MockStreamEngine {
     { state: OrderLifecycleState; step: number; updateId: number }
   > = new Map();
 
-  private readonly onEventCallback?: (event: StreamEnvelope) => void;
-  private readonly onBatchCallback?: (events: StreamEnvelope[]) => void;
-  private readonly onDisconnectCallback?: () => void;
-  private readonly onReconnectCallback?: () => void;
-
-  constructor(options: MockStreamOptions = {}) {
-    this.intervalMs = options.intervalMs ?? 100; // 10Hz default
-    this.onEventCallback = options.onEvent;
-    this.onBatchCallback = options.onBatch;
-    this.onDisconnectCallback = options.onDisconnect;
-    this.onReconnectCallback = options.onReconnect;
-  }
+  // Preserve the constructor signature. OperationsContext schedules generateEvents.
+  constructor(_options?: MockStreamOptions) {}
 
   start(
     initialSequence: number = 1420,
     scenario: MockScenario = "nominal_10hz",
     snapshot?: AuthoritativeSnapshot | null,
   ): void {
-    this.stop();
     this.currentSeq = initialSequence;
     this.scenario = scenario;
     this.isRunning = true;
@@ -89,18 +75,10 @@ export class MockStreamEngine {
         });
       }
     }
-
-    this.timer = setInterval(() => {
-      this.tick();
-    }, this.intervalMs);
   }
 
   stop(): void {
     this.isRunning = false;
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
   }
 
   setScenario(scenario: MockScenario): void {
@@ -320,10 +298,6 @@ export class MockStreamEngine {
     }
 
     return events;
-  }
-
-  private tick(): void {
-    // Engine tick handler managed by context caller
   }
 
   get running(): boolean {
