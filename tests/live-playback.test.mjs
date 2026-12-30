@@ -12,15 +12,34 @@ import {
   needsLiveDraw,
   sameScene,
 } from "../src/components/training/livePlayback.ts";
-import { nextFrameTime } from "../src/components/training/playback.ts";
+import {
+  advanceReplay,
+  lastSeekTick,
+  nextFrameTime,
+} from "../src/components/training/playback.ts";
 import { CoreApiClient } from "../src/services/api/client.ts";
 
 const example = JSON.parse(
   readFileSync(
-    new URL("../src/contracts/fixtures/live-training.example.json", import.meta.url),
+    new URL(
+      "../src/contracts/fixtures/live-training.example.json",
+      import.meta.url,
+    ),
     "utf8",
   ),
 );
+
+test("Visible dropped frames retain replay speed, loop the demo and stop DEV at its terminal sample", () => {
+  const demo = { kind: "preview", periodTicks: 914, tickMs: 100 };
+  const dev = { ...demo, kind: "continuous" };
+  assert.equal(lastSeekTick(demo), 913.9);
+  assert.equal(lastSeekTick(dev), 914);
+  assert.equal(advanceReplay(demo, 0, 625, 2), 1250);
+  assert.equal(advanceReplay(demo, 410, 1800, 0.5), 1310);
+  assert.equal(advanceReplay(demo, 91400 - 20, 100, 1.5), 130);
+  assert.equal(advanceReplay(dev, 91400 - 20, 100, 1.5), 91400);
+  assert.equal(advanceReplay(dev, 1850, -40, 1), 1850);
+});
 
 function sample(tick = 12, count = 20) {
   const data = structuredClone(example);
@@ -31,19 +50,34 @@ function sample(tick = 12, count = 20) {
   const frame = p.frame;
   frame.tick = tick;
   frame.robots = Array.from({ length: count }, (_, i) => ({
-    ...frame.robots[0], x: tick / 10, y: i, jobs: tick, held: false,
+    ...frame.robots[0],
+    x: tick / 10,
+    y: i,
+    jobs: tick,
+    held: false,
   }));
   const length = Math.min(12, tick);
-  p.motion = !length ? null : {
-    tickMs: 100,
-    frames: Array.from({ length }, (_, i) => {
-      const at = tick - length + i;
-      return {
-        tick: at,
-        robots: frame.robots.map((r) => [at / 10, r.y, 0, 1, 3, 1, at, false]),
+  p.motion = !length
+    ? null
+    : {
+        tickMs: 100,
+        frames: Array.from({ length }, (_, i) => {
+          const at = tick - length + i;
+          return {
+            tick: at,
+            robots: frame.robots.map((r) => [
+              at / 10,
+              r.y,
+              0,
+              1,
+              3,
+              1,
+              at,
+              false,
+            ]),
+          };
+        }),
       };
-    }),
-  };
   return data;
 }
 
@@ -54,7 +88,9 @@ function packet(data, live = true) {
 
 test("motion is opt-in and the original snapshot still displays without animation", async (t) => {
   const previous = globalThis.fetch;
-  t.after(() => { globalThis.fetch = previous; });
+  t.after(() => {
+    globalThis.fetch = previous;
+  });
   const urls = [];
   globalThis.fetch = async (url) => {
     urls.push(url);
@@ -64,23 +100,49 @@ test("motion is opt-in and the original snapshot still displays without animatio
   const initial = packet(await client.fetchTraining());
   assert.equal(initial.motion, undefined);
   assert.equal(new LivePlayback().draw(initial, 0).frame, initial.frame);
-  assert.equal(packet(await client.fetchTraining({ motion: true })).motion.frames.length, 12);
-  assert.deepEqual(urls, ["/api/v1/local-training", "/api/v1/local-training?motion=1"]);
+  assert.equal(
+    packet(await client.fetchTraining({ motion: true })).motion.frames.length,
+    12,
+  );
+  assert.deepEqual(urls, [
+    "/api/v1/local-training",
+    "/api/v1/local-training?motion=1",
+  ]);
   assert.equal(packet(sample(0)).motion, null);
 });
 
 test("only contiguous ticks immediately before this fleet frame are accepted", () => {
   for (const mutate of [
-    (p) => { p.motion.tickMs = 50; },
-    (p) => { p.motion.frames[3].tick++; },
-    (p) => { p.motion.frames[0].robots.pop(); },
-    (p) => { p.motion.frames[0].robots[0][0] = NaN; },
-    (p) => { p.motion.frames[0].robots[0][3] = 4; },
-    (p) => { p.motion.frames[0].robots[0][7] = 0; },
-    (p) => { p.motion.frames = []; },
-    (p) => { p.motion.frames.unshift({ ...p.motion.frames[0], tick: 0 }); },
-    (p) => { p.frame = null; },
-    (p) => { p.stage = "FIT"; },
+    (p) => {
+      p.motion.tickMs = 50;
+    },
+    (p) => {
+      p.motion.frames[3].tick++;
+    },
+    (p) => {
+      p.motion.frames[0].robots.pop();
+    },
+    (p) => {
+      p.motion.frames[0].robots[0][0] = NaN;
+    },
+    (p) => {
+      p.motion.frames[0].robots[0][3] = 4;
+    },
+    (p) => {
+      p.motion.frames[0].robots[0][7] = 0;
+    },
+    (p) => {
+      p.motion.frames = [];
+    },
+    (p) => {
+      p.motion.frames.unshift({ ...p.motion.frames[0], tick: 0 });
+    },
+    (p) => {
+      p.frame = null;
+    },
+    (p) => {
+      p.stage = "FIT";
+    },
   ]) {
     const data = sample(13);
     mutate(data.run.progress);
@@ -109,12 +171,15 @@ test("use the short arc across +/- pi and change discrete fields only at the bou
 
 test("overlapping position packets advance at both display caps without extrapolating", () => {
   // Synthetic rAF timestamps exercise the clock, not device performance.
-  for (const n of [20, 24, 30]) {
+  for (const n of [20, 24, 30, 100]) {
     for (const cap of [30, 60]) {
       const clock = new LivePlayback();
       let state = sample(12, n);
       let current = packet(state);
-      let due = 0, last = 0, draws = 0, tick = -1;
+      let due = 0,
+        last = 0,
+        draws = 0,
+        tick = -1;
       for (let i = 0; i < 180; i++) {
         if (i && i % 15 === 0) {
           state = reconcileTraining(state, sample(12 + Math.floor(i / 6), n));
@@ -122,13 +187,15 @@ test("overlapping position packets advance at both display caps without extrapol
           assert.ok(sameScene(current, next));
           current = next;
         }
-        const time = i * 1000 / 60;
+        const time = (i * 1000) / 60;
         const deadline = nextFrameTime(time, due, cap, false);
         if (deadline === undefined) continue;
         due = deadline;
         const view = clock.draw(current, time - last);
         last = time;
-        assert.ok(view.frame.tick > tick && view.frame.tick <= current.frame.tick);
+        assert.ok(
+          view.frame.tick > tick && view.frame.tick <= current.frame.tick,
+        );
         assert.equal(view.frame.robots.length, n);
         assert.equal(view.skipped, 0);
         tick = view.frame.tick;
@@ -203,6 +270,9 @@ test("stop coasting on hold, an unavailable worker, a new case, or a map change"
   assert.equal(clock.draw(next, 17).frame.tick, 0);
   const changed = sample(15);
   changed.run.progress.frame.free[0][0] = -1;
-  assert.equal(sameScene(first, packet(reconcileTraining(start, changed))), false);
+  assert.equal(
+    sameScene(first, packet(reconcileTraining(start, changed))),
+    false,
+  );
   assert.equal(livePacket(start.run.runId, null, "", true), null);
 });

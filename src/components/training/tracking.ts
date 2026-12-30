@@ -39,7 +39,8 @@ export function bindCamera(
   };
 }
 
-export const floorShot = { dx: 1.26, dy: 1.08, dz: 1.64, target: 0.21 };
+export const rackHeight = 2.42;
+export const floorShot = { dx: 1.63, dy: 0.72, dz: 2.13, target: 0.78 };
 
 // The continuous warehouse places a rack in every non-traversable cell.
 // Build its occupancy once. Only the cells along the short camera arm matter.
@@ -53,30 +54,40 @@ export function rackCamera(
     const p = scenePosition(map, { x, y });
     racks[Math.floor(p.z + h / 2) * w + Math.floor(p.x + w / 2)] = 0;
   }
-  const { dx, dy, dz, target } = floorShot;
-  const distance = Math.hypot(dx, dy, dz);
-  return (x: number, z: number) => {
+  return (x: number, z: number, shot = floorShot) => {
+    const { dx, dy, dz, target } = shot;
+    const distance = Math.hypot(dx, dy, dz);
     const u = x + w / 2,
       v = z + h / 2;
     let rise = dy;
     // Include a small margin around the ray to ease into the higher angle
     // before a rack enters the centre of the picture.
-    const margin = 0.5;
-    const right = Math.min(w - 1, Math.floor(u + dx));
-    const bottom = Math.min(h - 1, Math.floor(v + dz));
-    for (let j = Math.max(0, Math.floor(v - margin)); j <= bottom; j++) {
-      for (let i = Math.max(0, Math.floor(u - margin)); i <= right; i++) {
+    const margin = 0.16;
+    const right = Math.min(w - 1, Math.floor(u + Math.max(0, dx) + margin));
+    const bottom = Math.min(h - 1, Math.floor(v + Math.max(0, dz) + margin));
+    const left = Math.max(0, Math.floor(u + Math.min(0, dx) - margin));
+    const top = Math.max(0, Math.floor(v + Math.min(0, dz) - margin));
+    const ax = dx || 1e-9,
+      az = dz || 1e-9;
+    for (let j = top; j <= bottom; j++) {
+      for (let i = left; i <= right; i++) {
         if (!racks[j * w + i]) continue;
-        const enter = Math.max((i - u) / dx, (j - v) / dz, 0);
-        const exit = Math.min((i + 1 - u) / dx, (j + 1 - v) / dz);
-        const weight = smoothstep(exit - enter, -margin / dz, 0);
-        // The tallest rack is 1.019 m. Clear its top even on the sight line
-        // to the lower chassis, without changing camera-to-subject distance.
-        const needed = 1.04 / Math.max(0.26, enter);
+        const tx = (i + 0.5 - u) / ax,
+          tz = (j + 0.5 - v) / az;
+        const rx = 0.5 / Math.abs(ax),
+          rz = 0.5 / Math.abs(az);
+        const enter = Math.max(0, tx - rx, tz - rz);
+        const exit = Math.min(1, tx + rx, tz + rz);
+        const weight = smoothstep(
+          (exit - enter) * Math.hypot(dx, dz),
+          -margin,
+          0,
+        );
+        const needed = (rackHeight + 0.12) / Math.max(0.05, enter);
         rise = Math.max(rise, dy + weight * (needed - dy));
       }
     }
-    if (rise === dy) return floorShot;
+    if (rise === dy) return shot;
     const scale = distance / Math.hypot(dx, rise, dz);
     return { dx: dx * scale, dy: rise * scale, dz: dz * scale, target };
   };
@@ -109,8 +120,8 @@ export function previewCamera(x: number, z: number, low: boolean) {
       : lane;
   const yaw = angleBetween(start, finish, outer);
   const arm = low ? 2.75 + outer * 0.33 : 3.7 - 0.65 * outer;
-  const rise = low ? 0.9 + outer * 0.71 : 1.82 + outer * 1.55;
-  const target = low ? 0.65 + 0.08 * outer : 0.48 + 0.31 * outer;
+  const rise = low ? 0.68 + outer * 0.08 : 1.82 + outer * 1.55;
+  const target = low ? 0.87 + 0.08 * outer : 0.48 + 0.31 * outer;
   // Retain the subject distance while swinging over the centre of the outer
   // lane. The nearest gantry uprights start 1.24 m outside the robot centre.
   const outward = outer * Math.abs(Math.cos(yaw));
@@ -121,4 +132,41 @@ export function previewCamera(x: number, z: number, low: boolean) {
     dy: Math.sqrt(rise * rise + arm * arm - reach * reach),
     dz: reach * Math.cos(yaw),
   };
+}
+
+// Keep the near plane outside solid objects even during a manual orbit or a
+// transition between two subjects. The automatic arm clears the sight line.
+// Here only the lens moves, so an intervening load can still hide the AMR.
+export function cameraClearance(
+  x: number,
+  z: number,
+  frame: TrainingFrame,
+  map: ReturnType<typeof trainingBounds>,
+) {
+  let height = 0.14;
+  const edgeX = Math.abs(x) - map.widthCells / 2;
+  const edgeZ = Math.abs(z) - map.heightCells / 2;
+  if (
+    (edgeZ > 4.7 && edgeZ < 9.8) ||
+    (edgeX > 4.8 && edgeX < 12 && edgeZ < 1.5)
+  )
+    height = 8.1;
+  if (edgeX > 0.85 && edgeX < 3.75 && edgeZ < 0.9) height = 2.15;
+  for (const station of frame.conveyors ?? []) {
+    const offset = (z - station.z) * station.side;
+    if (offset < -0.49 || offset > 2.31) continue;
+    const lateral = Math.abs(x - station.x);
+    if (lateral < 0.34 || (lateral < 0.69 && Math.abs(offset - 1.32) < 0.29))
+      height = Math.max(height, 2.46);
+    else if (lateral < 0.55 && offset > 0.45) height = Math.max(height, 1.04);
+  }
+  for (const [kind, cx, cy, , lift] of frame.cargo ?? []) {
+    const p = scenePosition(map, { x: cx, y: cy });
+    if (Math.hypot(x - p.x, z - p.z) < 0.8)
+      height = Math.max(
+        height,
+        [0, 1.111, 1.341, 0.968][kind] + lift * 0.11 + 0.15,
+      );
+  }
+  return height;
 }

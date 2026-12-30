@@ -1,5 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Focus, Pause, Play, RotateCcw, ScanEye } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { Quality } from "./quality.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import {
   adaptTrajectory,
@@ -8,7 +16,13 @@ import {
   type Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
 import { defaultApiClient } from "../../services/api/client.ts";
-import { inspection, nextFrameTime, poseAt, type Display } from "./playback.ts";
+import {
+  advanceReplay,
+  inspection,
+  nextFrameTime,
+  poseAt,
+  type Display,
+} from "./playback.ts";
 import { openPlan } from "./trainingPlan.ts";
 import {
   LivePlayback,
@@ -25,7 +39,7 @@ type View = "2D" | "3D";
 type Props = {
   progress?: TrainingProgress | null;
   wantMotion?: { current: boolean };
-  initialObserver?: boolean;
+  training: ReactNode;
   context?: string;
   active: boolean;
   live: boolean;
@@ -39,58 +53,6 @@ async function preview(signal: AbortSignal) {
   return adaptTrajectory(await response.json(), "preview");
 }
 
-const toggle =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 hover:bg-white/10 aria-pressed:bg-white aria-pressed:text-slate-950 disabled:opacity-40 font-semibold";
-const field =
-  "rounded-lg bg-slate-800 text-cyan-200 border border-white/20 px-2 py-1.5";
-const label =
-  "pointer-events-none rounded-lg border border-white/15 bg-slate-950/85 px-2.5 py-1.5 text-white shadow-sm";
-
-// Update the meter independently of the fleet list. Packet time is wall time,
-// while ticks are simulated time. The meter counts actual draws, even at idle.
-function LiveReadout({
-  ko, counts, packetTime, skipped, stopped,
-}: {
-  ko: boolean;
-  counts: { current: { drawn: number; received: number } };
-  packetTime: string;
-  skipped: number;
-  stopped: boolean;
-}) {
-  const [rates, setRates] = useState<{ text: string }>();
-  useEffect(() => {
-    if (stopped) return;
-    let { drawn, received } = counts.current;
-    let start = performance.now();
-    const timer = window.setInterval(() => {
-      const now = performance.now();
-      const scale = 1000 / Math.max(1, now - start);
-      const totals = counts.current;
-      const fps = Math.round((totals.drawn - drawn) * scale);
-      const hz = ((totals.received - received) * scale).toFixed(1);
-      setRates({ text: fps + " fps · " + hz + " Hz" });
-      drawn = totals.drawn;
-      received = totals.received;
-      start = now;
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [counts, stopped]);
-  const age = Math.max(0, Date.now() - Date.parse(packetTime));
-  return (
-    <span
-      className="oh-meter"
-      title={ko
-        ? "그리기 빈도 · 위치 수신 빈도 · 표시 중인 패킷의 발행 후 경과 시간 · 장면 내 건너뛴 tick"
-        : "Draws · position packets · age of displayed packet · skipped ticks in this scene"}
-    >
-      {stopped
-        ? new Date(packetTime).toISOString().slice(11, 23) + " UTC"
-        : (rates?.text || "— fps · — Hz") + " · " + (age / 1000).toFixed(1) + " s"}
-      {skipped > 0 && " · ↷ " + skipped}
-    </span>
-  );
-}
-
 export function TrainingMap({
   progress,
   wantMotion,
@@ -99,16 +61,18 @@ export function TrainingMap({
   empty,
   runId,
   replayGeneration,
-  initialObserver = false,
+  training,
   context,
 }: Props) {
   const ko = useAppConfig().language === "ko";
   const [source, setSource] = useState<Source>(active ? "live" : "preview");
+  const [loadedRun, setLoadedRun] = useState(runId);
   const [generation, setGeneration] = useState(0);
   const [clip, setClip] = useState<Trajectory>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [mode, setMode] = useState<View>("3D");
+  const [renderer, setRenderer] = useState<View | "WebGL 2">("3D");
+  const mode = renderer === "2D" ? "2D" : "3D";
   const [failed, setFailed] = useState(false);
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<LiveView | null>(null);
@@ -119,6 +83,7 @@ export function TrainingMap({
   const [selected, setSelected] = useState(0);
   const [follow, setFollow] = useState(false);
   const [cap, setCap] = useState(60);
+  const [speed, setSpeed] = useState(1);
   const [ids, setIds] = useState(false);
   const [clean, setClean] = useState(false);
   const [low, setLow] = useState(false);
@@ -126,16 +91,18 @@ export function TrainingMap({
   const [fps, setFps] = useState(0);
   const [backend, setBackend] = useState("");
   const display = useRef<Display>();
-  const [observing, setObserving] = useState(initialObserver);
-  // The same canvas, renderer and presentation clock move into the modal.
-  // Only switching between 2D and GPU needs a fresh rendering context.
-  const canvas = useMemo(() => document.createElement("canvas"), [mode]);
+  const [quality, setQuality] = useState<Quality>("auto");
+  // A canvas bound to a lost WebGPU device cannot acquire a WebGL context.
+  const canvas = useMemo(() => document.createElement("canvas"), [renderer]);
   const pins = useMemo(() => document.createElement("div"), [canvas]);
-  const inlineHost = useRef<HTMLDivElement>(null);
   const observerHost = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const parent = observing ? observerHost.current : inlineHost.current;
-    canvas.className = "h-full w-full block cursor-grab active:cursor-grabbing";
+    const parent = observerHost.current;
+    canvas.className =
+      "h-full w-full block " +
+      (mode === "3D"
+        ? "cursor-grab active:cursor-grabbing"
+        : "cursor-crosshair");
     canvas.setAttribute("aria-label", ko ? "AMR 시뮬레이션" : "AMR simulation");
     pins.className = "amr-pins";
     pins.setAttribute("aria-hidden", "true");
@@ -144,19 +111,21 @@ export function TrainingMap({
       canvas.remove();
       pins.remove();
     };
-  }, [observing, canvas, pins, ko]);
+  }, [canvas, pins, ko, mode]);
   const elapsed = useRef(0);
   const playing = source !== "live";
   const packet = useMemo(
-    () => playing || frozen ? null : livePacket(runId, progress, context, live),
+    () =>
+      playing || frozen ? null : livePacket(runId, progress, context, live),
     [playing, frozen, runId, progress, context, live],
   );
-  const shown = frozen ?? (packet && hudView && sameScene(packet, hudView.packet)
-    ? hudView
-    : undefined);
+  const shown =
+    frozen ??
+    (packet && hudView && sameScene(packet, hudView.packet)
+      ? hudView
+      : undefined);
   const current = playing ? sample : (shown?.frame ?? packet?.frame);
   const slot = current?.robots[selected] ? selected : 0;
-  const robot = current?.robots[slot];
 
   function load(source: Source, generation = 0) {
     setFps(0);
@@ -174,13 +143,21 @@ export function TrainingMap({
     setRetry((i) => i + 1);
     elapsed.current = 0;
   }
+  // Run identity scopes the recording and live cursor, not the graphics
+  // device. Keep the canvas, quality, frame limit and HUD across runs.
+  useLayoutEffect(() => {
+    if (loadedRun === runId) return;
+    setLoadedRun(runId);
+    if (active || source !== "preview") load(active ? "live" : "preview");
+  }, [loadedRun, runId, active, source]);
+  const replayRun = source === "replay" ? loadedRun : undefined;
   useEffect(() => {
     if (source === "live") return;
     const c = new AbortController();
     const request =
       source === "preview"
         ? preview(c.signal)
-        : defaultApiClient.trainingReplay(runId!, generation, c.signal);
+        : defaultApiClient.trainingReplay(replayRun!, generation, c.signal);
     request
       .then((value) => {
         if (c.signal.aborted) return;
@@ -191,20 +168,25 @@ export function TrainingMap({
         if (!c.signal.aborted) setError(true);
       });
     return () => c.abort();
-  }, [source, runId, generation, retry]);
+  }, [source, replayRun, generation, retry]);
 
   // A single presentation clock across both views. Keep per-frame motion off
   // React's render path. Never synthesize motion between disjoint packets.
   const camera = useMemo(
-    () => ({
-      ids: observing && ids,
-      clean: observing && clean,
-      low: observing && low,
-    }),
-    [observing, ids, clean, low],
+    () => ({ ids, clean, low, quality, cap }),
+    [ids, clean, low, quality, cap],
   );
   const settings = useRef({
-    camera, clip, selected, follow, paused, cap, packet, frozen, playing,
+    camera,
+    clip,
+    speed,
+    selected,
+    follow,
+    paused,
+    cap,
+    packet,
+    frozen,
+    playing,
   });
   const refresh = useRef(true);
   const resumed = useRef(false);
@@ -228,20 +210,56 @@ export function TrainingMap({
       presented.current = frozen ?? undefined;
     }
     settings.current = {
-      camera, clip, selected: switched ? 0 : selected, follow: !switched && follow,
-      paused, cap, packet, frozen, playing,
+      camera,
+      clip,
+      speed,
+      selected: switched ? 0 : selected,
+      follow: !switched && follow,
+      paused,
+      cap,
+      packet,
+      frozen,
+      playing,
     };
     if (wantMotion) wantMotion.current = inView.current && !playing && !frozen;
     // Incoming packets respect the same frame deadline as animation.
-    if (!packet || !prior.packet || switched || prior.camera !== camera ||
-        prior.selected !== selected || prior.follow !== follow || prior.cap !== cap)
+    if (
+      !packet ||
+      !prior.packet ||
+      switched ||
+      prior.camera !== camera ||
+      prior.selected !== selected ||
+      prior.follow !== follow ||
+      prior.cap !== cap
+    )
       refresh.current = true;
     wake.current?.();
-  }, [camera, clip, selected, follow, paused, cap, packet, frozen, playback, playing, wantMotion]);
+  }, [
+    camera,
+    clip,
+    speed,
+    selected,
+    follow,
+    paused,
+    cap,
+    packet,
+    frozen,
+    playback,
+    playing,
+    wantMotion,
+  ]);
 
   useEffect(() => {
     if (progress?.frame) counts.current.received++;
   }, [progress?.frame]);
+
+  const selectRobot = useCallback((i: number, track = true) => {
+    setSelected(i);
+    if (track) {
+      setFollow(true);
+      setLow(true);
+    }
+  }, []);
 
   useEffect(() => {
     const el = canvas;
@@ -270,8 +288,11 @@ export function TrainingMap({
     function syncVisibility() {
       last = due = windowStart = draws = 0;
       inView.current = visible && !document.hidden;
-      if (wantMotion) wantMotion.current = inView.current &&
-        !settings.current.playing && !settings.current.frozen;
+      if (wantMotion)
+        wantMotion.current =
+          inView.current &&
+          !settings.current.playing &&
+          !settings.current.frozen;
       if (!inView.current) {
         resumed.current = true;
         cancelAnimationFrame(raf);
@@ -288,10 +309,14 @@ export function TrainingMap({
     });
     observer.observe(el);
     const fail = () => {
-      if (!signal.aborted) {
-        setFailed(true);
-        setMode("2D");
+      if (signal.aborted) return;
+      cancelAnimationFrame(raf);
+      if (renderer === "3D" && display.current?.backend === "WebGPU") {
+        setRenderer("WebGL 2");
+        return;
       }
+      setFailed(true);
+      setRenderer("2D");
     };
     function animate(time: number) {
       raf = 0;
@@ -301,7 +326,7 @@ export function TrainingMap({
         last = 0;
         return;
       }
-      const { clip, packet, frozen, cap, selected, follow, paused } =
+      const { clip, packet, frozen, cap, selected, follow, paused, speed } =
         settings.current;
       const next = nextFrameTime(time, due, cap, refresh.current);
       if (next === undefined) {
@@ -311,19 +336,22 @@ export function TrainingMap({
       due = next;
       const delta = last ? time - last : 0;
       if (clip && !paused && last) {
-        elapsed.current += Math.min(150, time - last);
-        const end = clip.tickMs * clip.periodTicks;
-        if (clip.kind === "preview") elapsed.current %= end;
-        else if (elapsed.current >= end) {
-          elapsed.current = end;
+        // Hidden tabs clear 'last'. A dropped visible frame should not
+        // turn 1x playback into slow motion.
+        elapsed.current = advanceReplay(clip, elapsed.current, delta, speed);
+        if (elapsed.current >= clip.tickMs * clip.periodTicks) {
           setPaused(true);
         }
       }
-      const viewNow = frozen ?? (packet
-        ? playback.draw(packet, resumed.current ? Infinity : delta)
-        : undefined);
+      const viewNow =
+        frozen ??
+        (packet
+          ? playback.draw(packet, resumed.current ? Infinity : delta)
+          : undefined);
       resumed.current = false;
-      const moving = clip ? !paused : !!(packet && viewNow && needsLiveDraw(viewNow, packet));
+      const moving = clip
+        ? !paused
+        : !!(packet && viewNow && needsLiveDraw(viewNow, packet));
       last = moving ? time : 0;
       const pose = clip ? poseAt(clip, elapsed.current) : viewNow?.frame;
       if (!pose) {
@@ -331,15 +359,13 @@ export function TrainingMap({
         return;
       }
       try {
-        view.draw(
-          pose,
-          pose.robots[selected] ? selected : 0,
-          follow,
-          settings.current.camera,
-        );
+        view.draw(pose, pose.robots[selected] ? selected : 0, follow, {
+          ...settings.current.camera,
+          moving,
+          stopped: clip ? paused : !!frozen,
+        });
       } catch (e) {
         if (mode === "3D") {
-          cancelAnimationFrame(raf);
           fail();
           return;
         }
@@ -353,10 +379,16 @@ export function TrainingMap({
       const settled = !moving && viewNow && prior?.frame !== viewNow.frame;
       if (time - reported >= 200 || refresh.current || settled) {
         if (clip) {
-          setSample((previous) => previous?.tick === pose.tick ? previous : pose);
+          setSample((previous) =>
+            previous?.tick === pose.tick ? previous : pose,
+          );
         } else if (viewNow && !frozen && !settings.current.camera.clean) {
-          setHudView((previous) => previous?.frame === viewNow.frame &&
-            previous.packet === viewNow.packet ? previous : viewNow);
+          setHudView((previous) =>
+            previous?.frame === viewNow.frame &&
+            previous.packet === viewNow.packet
+              ? previous
+              : viewNow,
+          );
         }
         reported = time;
       }
@@ -367,7 +399,7 @@ export function TrainingMap({
           windowStart = time;
           draws = 0;
         } else if (time - windowStart >= 1000) {
-          setFps(Math.round((1000 * (draws + 1)) / (time - windowStart)));
+          setFps(Math.round((10000 * (draws + 1)) / (time - windowStart)) / 10);
           windowStart = time;
           draws = 0;
         } else draws++;
@@ -389,12 +421,10 @@ export function TrainingMap({
             fail,
             requestDraw,
             pins,
-            (i, track) => {
-              setSelected(i);
-              if (track) setFollow(true);
-            },
+            selectRobot,
+            renderer === "WebGL 2",
           )
-        : openPlan(el, signal, setSelected, requestDraw);
+        : openPlan(el, signal, selectRobot, requestDraw);
       if (!view || signal.aborted) return;
       display.current = view;
       setBackend(view.backend);
@@ -411,7 +441,7 @@ export function TrainingMap({
       lifetime.abort();
       display.current = undefined;
     };
-  }, [mode, canvas, pins, playback, wantMotion]);
+  }, [mode, renderer, canvas, pins, playback, wantMotion, selectRobot]);
 
   function seek(tick: number) {
     if (!clip) return;
@@ -427,8 +457,8 @@ export function TrainingMap({
     seek(at.tick);
     setSelected(at.slot);
     setFollow(true);
+    setLow(true);
     setPaused(false);
-    display.current?.fit();
   }
   function pause() {
     if (!playing) {
@@ -449,53 +479,6 @@ export function TrainingMap({
   const headings = ko
     ? ["24대 시연", "실시간", "DEV 재생"]
     : ["24 AMR demo", "Live", "DEV replay"];
-  const loads = ko
-    ? ["빈 차", "대차", "이동식 랙", "팔레트", "상자"]
-    : ["Empty", "Cart", "Mobile rack", "Pallet", "Carton"];
-  const cargo = current?.cargo?.find((p) => p[5] === slot);
-  const carrying = current?.cartons?.includes(slot) ? 4 : (cargo?.[0] ?? 0);
-  const transfer = current?.conveyors?.find((s) => s.slot === slot);
-  let status = loads[carrying];
-  if (transfer) {
-    const t = transfer.elapsed!;
-    const phase =
-      t < 0
-        ? 0
-        : t < 5
-          ? 1
-          : t < 9
-            ? 2
-            : t < 15
-              ? 3
-              : t < 19
-                ? 4
-                : t < 24
-                  ? 5
-                  : 6;
-    const steps = ko
-      ? [
-          "상자 진입",
-          "집게 하강",
-          "흡착 · 상승",
-          "이송",
-          "하강",
-          "흡착 해제",
-          "상자 출하",
-        ]
-      : [
-          "Infeed",
-          "Reach",
-          "Grip & lift",
-          "Transfer",
-          "Lower",
-          "Release",
-          "Outfeed",
-        ];
-    status =
-      (transfer.pick ? (ko ? "상차" : "Pick") : ko ? "하차" : "Place") +
-      " · " +
-      steps[phase];
-  }
   const demo = source === "preview";
   const sourceName = demo
     ? ko
@@ -515,23 +498,17 @@ export function TrainingMap({
             ? "마지막 표본"
             : "Last sample";
   const shownPacket = shown?.packet ?? packet;
-  const meter = !playing && shownPacket?.updatedAt ? (
-    <LiveReadout
-      ko={ko}
-      counts={counts}
-      packetTime={shownPacket.updatedAt}
-      skipped={shown?.skipped ?? 0}
-      stopped={!!frozen}
-    />
-  ) : null;
   const placeholder = (
-    <div className="absolute inset-0 bg-[#101923] flex gap-3 items-center justify-center text-center px-5 text-slate-300">
+    <div
+      role={error ? "alert" : "status"}
+      className="absolute inset-0 bg-[#393935] flex gap-3 items-center justify-center text-center px-5 text-stone-200"
+    >
       {error ? (
         <>
           {ko ? "기록을 불러올 수 없습니다." : "Recording unavailable."}
           <button
             type="button"
-            className={toggle}
+            className="oh-retry"
             onClick={() => load(source, generation)}
           >
             {ko ? "재시도" : "Retry"}
@@ -551,87 +528,98 @@ export function TrainingMap({
     setFps(0);
   }
   function changeView(view: View) {
-    setMode(view);
+    if (view !== mode) setRenderer(view);
     setFailed(false);
   }
   return (
-    <div className="min-w-0 rounded-2xl bg-[#101923] text-slate-100 text-xs overflow-hidden tabular-nums">
-      {observing && (
-        <ObserverHud
-          ko={ko}
-          frame={current}
-          clip={clip}
-          slot={slot}
-          mode={mode}
-          ids={ids}
-          toggleIds={() => setIds((v) => !v)}
-          clean={clean}
-          setClean={setClean}
-          low={low && follow}
-          toggleLow={() => {
-            setLow(!(low && follow));
-            setFollow(true);
-            display.current?.fit();
-          }}
-          backend={backend}
-          cap={cap}
-          fps={fps}
-          stopped={stopped}
-          follow={follow}
-          source={sourceName}
-          detail={
-            status + (cargo ? " · " + Math.round(cargo[4] * 110) + " mm" : "")
-          }
-          context={!playing ? (shownPacket?.context ?? context) : sourceName}
-          meter={meter}
-          surface={
-            <>
-              <div ref={observerHost} className="amr-viewport" />
-              {(!current || !backend) && placeholder}
-              {failed && (
-                <div
-                  role="alert"
-                  className="absolute bottom-2 left-3 bg-slate-950 px-2 py-1 text-amber-200"
-                >
-                  {ko
-                    ? "3D 초기화 실패 · 2D 사용 중"
-                    : "3D unavailable · using 2D"}
-                </div>
-              )}
-            </>
-          }
-          select={(i) => {
-            setSelected(i);
-            setFollow(true);
-          }}
-          toggleFollow={() => {
-            setFollow(!follow);
-            setLow(false);
-          }}
-          jump={jump}
-          seek={(t) => {
-            setPaused(true);
-            seek(t);
-          }}
-          pause={pause}
-          fit={() => display.current?.fit()}
-          view={changeView}
-          rate={rate}
-          close={() => {
-            setObserving(false);
-            setClean(false);
-            setLow(false);
-          }}
-        />
-      )}
-      <div className="flex justify-between items-center gap-2 p-2 flex-wrap border-b border-white/10">
-        <div className="flex flex-wrap gap-0.5">
+    <ObserverHud
+      ko={ko}
+      frame={current}
+      clip={clip}
+      slot={slot}
+      mode={mode}
+      ids={ids}
+      toggleIds={() => setIds((v) => !v)}
+      clean={clean}
+      setClean={setClean}
+      low={low && follow}
+      toggleLow={() => {
+        setLow(!(low && follow));
+        setFollow(true);
+      }}
+      backend={backend}
+      cap={cap}
+      transport={{
+        stopped,
+        fps,
+        speed,
+        setSpeed,
+        pause,
+        seek(tick) {
+          setPaused(true);
+          seek(tick);
+        },
+        live:
+          !playing && shownPacket?.updatedAt
+            ? {
+                counts,
+                packetTime: shownPacket.updatedAt,
+                skipped: shown?.skipped ?? 0,
+              }
+            : undefined,
+      }}
+      follow={follow}
+      source={sourceName}
+      context={!playing ? (shownPacket?.context ?? context) : sourceName}
+      surface={
+        <>
+          <div ref={observerHost} className="amr-viewport" />
+          {(!current || !backend) && placeholder}
+        </>
+      }
+      notice={
+        failed && (
+          <div role="alert" className="oh-fallback">
+            {ko
+              ? "3D를 열 수 없어 2D로 전환했습니다."
+              : "3D unavailable. Using 2D."}
+            <button type="button" onClick={() => changeView("3D")}>
+              {ko ? "재시도" : "Retry"}
+            </button>
+            <button
+              type="button"
+              aria-label={ko ? "알림 닫기" : "Dismiss"}
+              onClick={() => setFailed(false)}
+            >
+              ×
+            </button>
+          </div>
+        )
+      }
+      select={selectRobot}
+      toggleFollow={() => {
+        setFollow(!follow);
+        setLow(!follow);
+      }}
+      jump={jump}
+      fit={() => {
+        setFollow(false);
+        setLow(false);
+        if (!follow) display.current?.fit();
+      }}
+      reset={() => display.current?.fit()}
+      view={changeView}
+      rate={rate}
+      training={training}
+      quality={quality}
+      setQuality={setQuality}
+      sources={
+        <div className="oh-sources">
           {(["preview", "live", "replay"] as const).map((s, i) => (
             <button
               type="button"
               key={s}
               disabled={s === "replay" && replayGeneration == null}
-              className={toggle}
               aria-pressed={source === s}
               onClick={() => {
                 if (s !== source)
@@ -643,7 +631,7 @@ export function TrainingMap({
           ))}
           {source === "replay" && (
             <select
-              className={field}
+              className="oh-generation"
               aria-label={ko ? "재생 세대" : "Replay generation"}
               value={generation}
               onChange={(e) => load(source, Number(e.target.value))}
@@ -662,207 +650,7 @@ export function TrainingMap({
             </select>
           )}
         </div>
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className={
-              toggle + " bg-cyan-400/10 text-cyan-200 border border-cyan-300/30"
-            }
-            aria-haspopup="dialog"
-            onClick={() => setObserving(true)}
-          >
-            <ScanEye size={16} />
-            {ko ? "관전 HUD" : "Observer HUD"}
-          </button>
-          <button
-            type="button"
-            className={toggle + " text-cyan-200"}
-            onClick={rate}
-            title={ko ? "목표 프레임 전환" : "Switch target frame rate"}
-          >
-            {cap} FPS
-          </button>
-          {(["2D", "3D"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={mode === m}
-              className={toggle}
-              onClick={() => changeView(m)}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
-      </div>
-      {failed && (
-        <p role="alert" className="text-amber-200 p-3">
-          {ko
-            ? "3D를 사용할 수 없어 2D로 전환했습니다."
-            : "3D unavailable. Showing 2D."}
-        </p>
-      )}
-      <div className="relative h-[clamp(355px,54vh,660px)]">
-        <div className="h-full w-full" ref={inlineHost} />
-        {!current || !backend ? (
-          placeholder
-        ) : (
-          <>
-            <div className="absolute top-3 left-3 flex flex-wrap gap-1">
-              <span className={label}>
-                {sourceName}{frozen?.packet.context ? " · " + frozen.packet.context : ""}
-              </span>
-              <span className={label}>
-                {backend}
-                {playing && !paused && fps > 0 ? " · " + fps + " fps" : ""}
-              </span>
-            </div>
-            <button
-              type="button"
-              className="absolute right-3 top-3 rounded-lg border border-white/15 bg-slate-950/85 p-2"
-              aria-label={ko ? "시점 초기화" : "Reset view"}
-              onClick={() => display.current?.fit()}
-            >
-              <RotateCcw size={15} />
-            </button>
-            {!observing && meter}
-            {demo && (
-              <div className="absolute bottom-3 left-3">
-                <span className={label}>
-                  AMR {String(slot + 1).padStart(2, "0")} · {status}
-                  {cargo ? " · " + Math.round(cargo[4] * 110) + " mm" : ""}
-                </span>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-      {current && robot && (
-        <div className="p-3 border-t border-white/10 space-y-2">
-          <div className="flex gap-3 items-center">
-            <button
-              type="button"
-              className="p-2.5 rounded-full bg-white text-slate-900 hover:bg-cyan-200"
-              aria-label={
-                stopped
-                  ? ko
-                    ? "화면 재생"
-                    : "Resume view"
-                  : ko
-                    ? "화면 일시정지"
-                    : "Pause view"
-              }
-              onClick={pause}
-            >
-              {stopped ? <Play size={14} /> : <Pause size={14} />}
-            </button>
-            {playing ? (
-              <input
-                type="range"
-                className="min-w-0 flex-1 accent-cyan-300"
-                min={0}
-                max={current.limit}
-                step={0.1}
-                aria-label={ko ? "재생 시점" : "Timeline"}
-                value={current.tick}
-                onChange={(e) => {
-                  setPaused(true);
-                  seek(Number(e.target.value));
-                }}
-              />
-            ) : (
-              <span className="flex-1 break-all">
-                {current.kind} · {current.scene}
-              </span>
-            )}
-            <span className="font-mono text-slate-300">
-              {(current.tick / 10).toFixed(1)} / {current.limit / 10} s
-            </span>
-          </div>
-          {demo && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {loads.slice(1).map((name, i) => (
-                <button
-                  type="button"
-                  key={name}
-                  onClick={() => jump(i + 1)}
-                  className={toggle + " border border-white/15"}
-                >
-                  <span
-                    className={
-                      [
-                        "text-cyan-300",
-                        "text-violet-300",
-                        "text-amber-300",
-                        "text-orange-300",
-                      ][i]
-                    }
-                  >
-                    ◆
-                  </span>
-                  {i === 3
-                    ? ko
-                      ? "상자 픽앤플레이스"
-                      : "Carton pick & place"
-                    : name}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center gap-x-3 gap-y-2 flex-wrap text-slate-300">
-            <label className="flex gap-2 items-center">
-              {ko
-                ? "로봇 " + current.robots.length + "대"
-                : current.robots.length + " robots"}
-              <select
-                className={field}
-                value={slot}
-                onChange={(e) => setSelected(Number(e.target.value))}
-              >
-                {current.robots.map((r, i) => (
-                  <option key={i} value={i}>
-                    #{i + 1}
-                    {r.held ? " !" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              className={toggle + " bg-white/10"}
-              aria-pressed={follow}
-              onClick={() => setFollow(!follow)}
-            >
-              <Focus size={14} />
-              {follow
-                ? ko
-                  ? "전체 지도"
-                  : "Full map"
-                : ko
-                  ? "선택 로봇 확대"
-                  : "Follow robot"}
-            </button>
-            <span>
-              ({robot.x.toFixed(2)}, {robot.y.toFixed(2)}) m ·{" "}
-              {["N", "E", "S", "W"][robot.heading]}
-            </span>
-            <span className="text-violet-200">
-              ◎ {ko ? "목표" : "Goal"} ({robot.goal.join(", ")})
-            </span>
-            {!demo && (
-              <>
-                <span>
-                  {ko ? "완료" : "Jobs"} {robot.jobs}
-                </span>
-                <span className="text-orange-200">
-                  ! {ko ? "지원 대기" : "Held"}{" "}
-                  {current.robots.filter((r) => r.held).length}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+      }
+    />
   );
 }

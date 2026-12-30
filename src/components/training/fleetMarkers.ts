@@ -22,6 +22,7 @@ export function fleetMarkers(
   const pins: HTMLSpanElement[] = [];
   const points: ProjectedVehicle[] = [];
   const heights = new Float32Array(maxTrainingRobots);
+  const order = new Uint8Array(maxTrainingRobots);
   const v = new THREE.Vector3();
   const visible: ProjectedVehicle[] = [];
   let down: PointerEvent | undefined;
@@ -87,14 +88,21 @@ export function fleetMarkers(
     clean: boolean,
     following: boolean,
   ) {
-    const half = Math.ceil(frame.robots.length / 2);
     const focal = 0.5 * height * camera.projectionMatrix.elements[5];
     vehicleHeights(frame, heights);
     visible.length = 0;
     points.length = 0;
-    // The selected vehicle has priority if two labels would overlap.
+    // Reserve scarce label space for the selection and held robots before IDs.
+    order[0] = selected;
+    let front = 1,
+      back = frame.robots.length - 1;
+    for (let i = 0; i < frame.robots.length; i++) {
+      if (i === selected) continue;
+      if (frame.robots[i].held) order[front++] = i;
+      else order[back--] = i;
+    }
     for (let n = 0; n < frame.robots.length; n++) {
-      const slot = (n + selected) % frame.robots.length;
+      const slot = order[n];
       const robot = frame.robots[slot];
       const { x, z } = scenePosition(map, robot);
       v.set(x, 0.15, z).applyMatrix4(camera.matrixWorldInverse);
@@ -123,8 +131,9 @@ export function fleetMarkers(
       points.push(point);
       if (
         clean ||
-        (slot !== selected && (!showIds || following)) ||
-        (following && radius > 36)
+        (!robot.held &&
+          !showIds &&
+          (slot !== selected || (following && radius > 36)))
       )
         continue;
       const labelY = Math.round(top - radius * 0.74 - 2);
@@ -147,10 +156,9 @@ export function fleetMarkers(
         pins.push(pin);
       }
       const pin = pins[index],
-        text = String(slot + 1).padStart(2, "0");
+        text = (robot.held ? "!" : "") + String(slot + 1).padStart(2, "0");
       const style =
         "amr-pin " +
-        (slot < half ? "oh-A" : "oh-B") +
         (slot === selected ? " is-selected" : "") +
         (robot.held ? " is-held" : "");
       if (pin.textContent !== text) pin.textContent = text;

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { labYaw, planPoint, trainingBounds } from "./geometry.ts";
 
@@ -9,11 +9,14 @@ type Props = {
   ko: boolean;
 };
 
-const cyan = "#56e6ff";
-const amber = "#ffb859";
-const red = "#ff5061";
-
-export function ObserverMinimap({ frame, slot, select, ko }: Props) {
+const amber = "#e9b936",
+  red = "#cc4037";
+export const ObserverMinimap = memo(function ObserverMinimap({
+  frame,
+  slot,
+  select,
+  ko,
+}: Props) {
   const { free, robots } = frame;
   const { map, cells } = useMemo(() => {
     const map = trainingBounds(free);
@@ -31,14 +34,13 @@ export function ObserverMinimap({ frame, slot, select, ko }: Props) {
   const focused = robots[slot] ? slot : 0;
   const goal = planPoint(map, ...robots[focused].goal);
   const points = robots.map(({ x, y }) => planPoint(map, x, y));
-  const split = Math.ceil(robots.length / 2);
 
   function marker(i: number) {
     const { x, y } = points[i];
     const r = robots[i];
     const angle = (-(r.yawRadians ?? labYaw(r.heading)) * 180) / Math.PI;
     const selected = i === focused;
-    const color = i < split ? cyan : amber;
+    const color = r.held ? red : selected ? amber : "#faf9f5";
     return (
       <g key={i} transform={`translate(${x} ${y}) scale(${scale})`}>
         {selected && (
@@ -46,30 +48,33 @@ export function ObserverMinimap({ frame, slot, select, ko }: Props) {
             <circle
               r="0.89"
               fill={color + "38"}
-              stroke="#071b29"
+              stroke="#242422"
               strokeWidth=".17"
             />
-            <circle r=".85" fill="#08131e" stroke={color} strokeWidth=".14" />
+            <circle r=".85" fill="#242422" stroke={color} strokeWidth=".14" />
           </>
         )}
         <path
           d="M.66 0L-.47 .45L-.26 0L-.47 -.45Z"
           transform={`rotate(${angle})`}
           fill={r.held ? red : selected ? "#ffffff" : color}
-          stroke="#08131e"
+          stroke="#242422"
           strokeLinejoin="round"
           strokeWidth=".08"
         />
         {r.held && (
-          <rect
-            x="-.53"
-            y="-.53"
-            width="1.06"
-            height="1.06"
-            fill="none"
-            stroke={red}
-            strokeWidth=".13"
-          />
+          <>
+            <path d="M0 -.4V.09M0 .21V.37" stroke="#fff" strokeWidth=".16" />
+            <rect
+              x="-.53"
+              y="-.53"
+              width="1.06"
+              height="1.06"
+              fill="none"
+              stroke={red}
+              strokeWidth=".13"
+            />
+          </>
         )}
       </g>
     );
@@ -77,8 +82,8 @@ export function ObserverMinimap({ frame, slot, select, ko }: Props) {
 
   return (
     <svg
-      className="block w-full h-full cursor-crosshair pointer-events-auto focus-visible:outline focus-visible:outline-cyan-300"
-      style={{ background: "#08131e" }}
+      className="block w-full h-full cursor-crosshair pointer-events-auto focus-visible:outline focus-visible:outline-amber-300"
+      style={{ background: "#bdbbb5" }}
       viewBox={`-0.75 -0.75 ${w + 1.5} ${h + 1.5}`}
       role="slider"
       tabIndex={0}
@@ -130,38 +135,44 @@ export function ObserverMinimap({ frame, slot, select, ko }: Props) {
       <rect
         width={w}
         height={h}
-        fill="#0b1722"
-        stroke="#536f80"
+        fill="#555952"
+        stroke="#555952"
         strokeWidth=".1"
       />
-      <path d={cells} fill="#223b4c" stroke="#35566a" strokeWidth=".06" />
-      <path
-        d={
-          "M0 " +
-          points[focused].y +
-          "h" +
-          w +
-          " M" +
-          points[focused].x +
-          " 0v" +
-          h
-        }
-        stroke={focused < split ? cyan : amber}
-        opacity=".32"
-        strokeWidth=".085"
-        strokeDasharray=".37 .33"
-      />
+      <path d={cells} fill="#ceccc5" stroke="#ceccc5" strokeWidth=".06" />
+      {frame.cargo?.map(([kind, x, y, yaw], i) => {
+        const p = planPoint(map, x, y);
+        return (
+          <g
+            key={i}
+            transform={`translate(${p.x} ${p.y}) rotate(${(-yaw * 180) / Math.PI})`}
+          >
+            <rect
+              x="-.47"
+              y="-.44"
+              width=".94"
+              height=".88"
+              fill={kind === 2 ? "#d96b25" : "#ae8e64"}
+              stroke="#46443f"
+              strokeWidth=".09"
+            />
+            {kind === 2 && (
+              <path d="M-.45 0h.9" stroke="#242422" strokeWidth=".16" />
+            )}
+          </g>
+        );
+      })}
       <g transform={`translate(${goal.x} ${goal.y}) scale(${scale})`}>
         <path
           d="M0 -.72L.72 0L0 .72L-.72 0Z"
-          fill="#cba9ff33"
-          stroke="#e3c6ff"
+          fill="#e9b936"
+          stroke="#242422"
           strokeWidth=".15"
         />
-        <circle r=".13" fill="#f3e5ff" />
+        <circle r=".13" fill="#242422" />
       </g>
       {robots.map((_, i) => (i === focused ? null : marker(i)))}
       {marker(focused)}
     </svg>
   );
-}
+});

@@ -384,7 +384,7 @@ export const PoliciesPage: React.FC = () => {
   ];
 
   return (
-    <div className="w-full max-w-none px-4 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6 animate-fade-in">
+    <div className="w-full max-w-none px-4 sm:px-6 space-y-5 sm:space-y-6">
       <TrainingPanel />
       <h2 className="flex items-center gap-2 font-bold">
         <Cpu className="w-4 h-4" />

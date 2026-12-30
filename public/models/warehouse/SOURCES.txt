@@ -1,0 +1,21 @@
+Policy monitor warehouse assets
+
+Concrete 048, ambientCG, CC0
+https://ambientcg.com/view?id=Concrete048
+https://docs.ambientcg.com/license/
+The Concrete048_2K-JPG set was converted to WebP. The colour map retains
+2048 px. The OpenGL normal, roughness and occlusion maps use 1024 px.
+Concrete is dielectric. Paint, joints, scuffs and contact shading are local.
+
+Plastic Crate 02, Poly Haven, CC0
+https://polyhaven.com/a/plastic_crate_02
+The 1K glTF was packed into crate.glb with 512 px JPEG textures, opaque
+plastic and the packed occlusion, roughness and metallic map.
+
+Machine Shop 03, Poly Haven, CC0
+https://polyhaven.com/a/machine_shop_03
+The 1K Radiance HDR panorama supplies indirect illumination and reflections.
+https://polyhaven.com/license
+
+All files are served by the frontend. For the separate MiR250 model see
+../training-amr.txt.

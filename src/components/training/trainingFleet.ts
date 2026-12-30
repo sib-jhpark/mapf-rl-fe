@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { hiddenBody } from "./silhouette.ts";
 import { chassisPlates } from "./chassisPlates.ts";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
@@ -31,7 +32,7 @@ function compactChassis() {
     parts.push(shape.translate(0, base + height * 0.5, 0));
   }
   layer(0x182432, 0.777, 0.018, 0.179, 0.557, 0.063);
-  layer(0x24ceee, 0.789, 0.197, 0.023, 0.569, 0.011);
+  layer(0x39845b, 0.789, 0.197, 0.023, 0.569, 0.011);
   layer(0xf3f6f8, 0.8, 0.22, 0.073, 0.58, 0.036);
   layer(0x293540, 0.7, 0.293, 0.007, 0.475, 0.003);
   const body = mergeGeometries(parts);
@@ -39,7 +40,7 @@ function compactChassis() {
   return body;
 }
 
-// Shadow, cyan light spill and soft wheel contact share the same quad.
+// Soft wheel contact on a shared quad.
 function footprint() {
   const size = 96;
   const pixels = new Uint8Array(size * size * 4);
@@ -48,18 +49,7 @@ function footprint() {
     const z = Math.abs((Math.floor(i / size) + 0.5) / size - 0.5) * 1.03;
     const d = Math.hypot(Math.max(0, x - 0.293), Math.max(0, z - 0.19));
     const shadow = 1 - THREE.MathUtils.smoothstep(d, 0.012, 0.188);
-    const light =
-      Math.exp(-(((d - 0.126) / 0.047) ** 2)) *
-      THREE.MathUtils.smoothstep(x, 0.15, 0.29);
-    pixels.set(
-      [
-        0,
-        12 + 156 * light,
-        22 + 198 * light,
-        Math.min(232, 225 * shadow + 62 * light),
-      ],
-      i * 4,
-    );
+    pixels.set([16, 14, 10, Math.round(232 * shadow)], i * 4);
   }
   const map = new THREE.DataTexture(pixels, size, size);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -108,9 +98,12 @@ export async function loadFleet(signal: AbortSignal) {
         finish.roughness = 0.095;
         finish.envMapIntensity = 1.65;
       } else if (finish.name === "Status") {
-        finish.emissive.setHex(0x00b8ff);
-        finish.emissiveIntensity = 1.8;
-        finish.toneMapped = false;
+        finish.emissive.setHex(0);
+        finish.color.setHex(0x39845b);
+        finish.roughness = 0.34;
+      } else if (finish.name === "Rubber") {
+        finish.metalness = 0;
+        finish.roughness = 0.92;
       } else if (finish.name === "Machined") {
         finish.metalness = 0.78;
         finish.roughness = 0.24;
@@ -150,8 +143,12 @@ export async function loadFleet(signal: AbortSignal) {
     new THREE.RingGeometry(0.47, 0.53, 32)
       .rotateX(-Math.PI / 2)
       .translate(0, 0.05, 0),
-    new THREE.MeshBasicMaterial({ color: 0xff9740, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xcc4037, toneMapped: false }),
   );
+  const bodies = [compact, ...model.map((m) => m.mesh)];
+  const silhouettes = bodies.map(hiddenBody);
+  group.add(...silhouettes);
+  const tint = new THREE.Color();
   const pose = new THREE.Matrix4(),
     work = new THREE.Matrix4();
   const envelope = new THREE.Sphere(new THREE.Vector3(), 0.82);
@@ -162,10 +159,12 @@ export async function loadFleet(signal: AbortSignal) {
     frustum: THREE.Frustum,
     cssHeight: number,
     selected: number,
+    clean: boolean,
+    detailPixels: number,
   ) {
     // At ~60 CSS pixels the wheel and scanner details become subpixel.
     const focalLength = 0.5 * camera.projectionMatrix.elements[5] * cssHeight;
-    const detailDistance = (0.8 * focalLength) / 60;
+    const detailDistance = (0.8 * focalLength) / detailPixels;
     let detailed = 0,
       numbered = 0;
     pads.count = holds.count = compact.count = 0;
@@ -177,21 +176,32 @@ export async function loadFleet(signal: AbortSignal) {
         .makeRotationY(r.yawRadians ?? labYaw(r.heading))
         .setPosition(x, 0, z);
       pads.setMatrixAt(pads.count++, pose);
-      if (r.held) holds.setMatrixAt(holds.count++, pose);
+      if (!clean && r.held) holds.setMatrixAt(holds.count++, pose);
       const depth = -envelope.center.applyMatrix4(camera.matrixWorldInverse).z;
-      if (i !== selected && depth > detailDistance) {
+      tint.setHex(r.held ? 0xcc4037 : i === selected ? 0xffcb22 : 0xf6f5f1);
+      if (detailDistance === 0 || (i !== selected && depth > detailDistance)) {
+        if (!clean) silhouettes[0].setColorAt(compact.count, tint);
         compact.setMatrixAt(compact.count++, pose);
         return;
       }
+      if (!clean)
+        for (let j = 1; j < silhouettes.length; j++)
+          silhouettes[j].setColorAt(detailed, tint);
       for (const { mesh, local } of model)
         mesh.setMatrixAt(detailed, work.multiplyMatrices(pose, local));
       if (depth <= detailDistance) plates.place(i, numbered++, pose);
       detailed++;
     });
     for (const { mesh } of model) mesh.count = detailed;
+    silhouettes.forEach((mask, i) => {
+      mask.count = clean ? 0 : bodies[i].count;
+      mask.visible = mask.count > 0;
+      if (mask.visible) mask.instanceColor!.needsUpdate = true;
+    });
     plates.finish(numbered);
     for (const batch of batches) {
-      if (batch.count) batch.instanceMatrix.needsUpdate = true;
+      batch.visible = batch.count > 0;
+      if (batch.visible) batch.instanceMatrix.needsUpdate = true;
     }
   }
   return { group, update };

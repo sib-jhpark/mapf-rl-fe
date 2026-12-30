@@ -1,3 +1,4 @@
+import type { Quality } from "./quality.ts";
 import type {
   PayloadPose,
   StationPose,
@@ -5,7 +6,15 @@ import type {
   Trajectory,
   Transfer,
 } from "../../contracts/adapters/localTraining.ts";
-export type CameraOptions = { ids: boolean; clean: boolean; low: boolean };
+export type CameraOptions = {
+  ids: boolean;
+  clean: boolean;
+  low: boolean;
+  quality: Quality;
+  cap: number;
+  moving: boolean;
+  stopped?: boolean;
+};
 export type Display = {
   backend: string;
   draw: (
@@ -16,6 +25,15 @@ export type Display = {
   ) => void;
   fit: () => void;
 };
+
+// Read once on resize. The landscape CSS owns the space reserved for its
+// side controls, so both cameras fit the same unobstructed part of the map.
+export function overviewInset(canvas: HTMLCanvasElement) {
+  return (
+    parseFloat(getComputedStyle(canvas).getPropertyValue("--overview-inset")) ||
+    0
+  );
+}
 // Choose the nearest eligible refresh even when rAF timestamps jitter by
 // a few milliseconds. Keep the phase anchored across ordinary frames. Drop
 // missed deadlines on a stall instead of drawing a burst to catch up.
@@ -35,6 +53,23 @@ export function nextFrameTime(
 export const angleBetween = (from: number, to: number, a: number) =>
   from + a * Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+// The demo is a half-open loop. Dragging to the right edge should show
+// the last sub-tick and all deliveries. DEV has a real terminal sample.
+export function lastSeekTick(clip: Trajectory) {
+  return clip.periodTicks - (clip.kind === "preview" ? 0.1 : 0);
+}
+
+export function advanceReplay(
+  clip: Trajectory,
+  elapsed: number,
+  delta: number,
+  rate: number,
+) {
+  const end = clip.tickMs * clip.periodTicks;
+  const next = elapsed + Math.max(0, delta) * rate;
+  return clip.kind === "preview" ? next % end : Math.min(next, end);
+}
 function ramp(t: number, start: number, end: number) {
   const u = Math.max(0, Math.min(1, (t - start) / (end - start)));
   return u * u * (3 - 2 * u);

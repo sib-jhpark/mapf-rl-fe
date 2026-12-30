@@ -1,12 +1,16 @@
-import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
-import type { CameraOptions, Display } from "./playback.ts";
+import {
+  maxTrainingCells,
+  type TrainingFrame,
+} from "../../contracts/adapters/localTraining.ts";
+import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
 import { trainingBounds, planPoint, labYaw } from "./geometry.ts";
+import { paintLoops, previewGeometry } from "./previewLanes.ts";
 
 // Static floor is painted once per layout. Moving glyphs and overlays use one canvas.
 export function openPlan(
   canvas: HTMLCanvasElement,
   signal: AbortSignal,
-  select: (i: number) => void,
+  select: (i: number, track: boolean) => void,
   requestDraw: () => void,
 ): Display {
   const ctx = canvas.getContext("2d", { alpha: false })!;
@@ -15,10 +19,14 @@ export function openPlan(
   let bounds: ReturnType<typeof trainingBounds>;
   const floor = document.createElement("canvas");
   const ink = floor.getContext("2d")!;
-  const step = 64;
+  let step = 64;
   let picks: { x: number; y: number }[] = [];
   let hit = 0;
-  const resize = new ResizeObserver(requestDraw);
+  let inset = overviewInset(canvas);
+  const resize = new ResizeObserver(() => {
+    inset = overviewInset(canvas);
+    requestDraw();
+  });
   resize.observe(canvas);
   signal.addEventListener("abort", () => resize.disconnect(), { once: true });
   canvas.addEventListener(
@@ -33,47 +41,89 @@ export function openPlan(
           distance = d;
         }
       });
-      if (selected >= 0) select(selected);
+      if (selected >= 0) select(selected, e.detail >= 2);
     },
     { signal },
   );
 
   function layout(frame: TrainingFrame) {
-    if (free === frame.free) return;
+    if (free === frame.free && key.startsWith(frame.kind + "|")) return;
     free = frame.free;
-    const id = JSON.stringify(free);
+    const id = frame.kind + "|" + JSON.stringify(free);
     if (key === id) return;
     key = id;
     bounds = trainingBounds(free);
     const w = bounds.widthCells,
       h = bounds.heightCells;
-    floor.width = w * step;
-    floor.height = h * step;
+    step = Math.min(96, 4096 / Math.max(w, h));
+    floor.width = Math.max(1, Math.round(w * step));
+    floor.height = Math.max(1, Math.round(h * step));
     ink.setTransform(step, 0, 0, step, 0, 0);
     const warehouse = frame.kind === "continuous" || frame.kind === "preview";
-    if (warehouse) {
-      ink.fillStyle = "#192536";
-      ink.fillRect(0, 0, w, h);
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
-          ink.fillStyle = "#284466";
-          ink.fillRect(x + 0.075, y + 0.045, 0.85, 0.91);
-          ink.fillStyle = "#466891";
-          ink.fillRect(x + 0.075, y + 0.09, 0.85, 0.05);
-          ink.fillStyle = "#0d1a29";
-          ink.fillRect(x + 0.48, y + 0.14, 0.04, 0.8);
-          ink.fillStyle = "#c8803b";
-          ink.fillRect(x + 0.14, y + 0.18, 0.22, 0.09);
-        }
-    }
+    ink.fillStyle = warehouse ? "#555952" : "#aca99f";
+    ink.fillRect(0, 0, w, h);
+    // Only the number of traversable cells is bounded by the API. Never
+    // enumerate an arbitrarily large rectangle when falling back from 3D.
+    const sparse = w * h > maxTrainingCells;
+    const aisles = new Set<number>();
     for (const [x, y] of free) {
       const p = planPoint(bounds, x, y);
-      ink.fillStyle = "#29394b";
-      ink.fillRect(p.x - 0.5, p.y - 0.5, 1, 1);
-      ink.fillStyle = "#34475b";
-      ink.fillRect(p.x - 0.49, p.y - 0.49, 0.98, 0.98);
-      ink.fillStyle = "#748eaa";
-      ink.fillRect(p.x - 0.021, p.y - 0.021, 0.042, 0.042);
+      if (sparse) {
+        ink.fillStyle = "#e2e0d9";
+        ink.fillRect(p.x - 0.5, p.y - 0.5, 1, 1);
+      } else aisles.add(Math.floor(p.y) * w + Math.floor(p.x));
+    }
+    if (sparse) return;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        if (aisles.has(y * w + x)) {
+          ink.fillStyle = "#e2e0d9";
+          ink.fillRect(x, y, 1.01, 1.01);
+          ink.fillStyle = "#99988e66";
+          if (x % 3 === 0) ink.fillRect(x, y, 0.016, 1);
+          if (y % 3 === 0) ink.fillRect(x, y, 1, 0.016);
+          if (warehouse) {
+            ink.fillStyle = "#e9b936";
+            if (x === 0 || !aisles.has(y * w + x - 1))
+              ink.fillRect(x + 0.045, y, 0.06, 1);
+            if (x === w - 1 || !aisles.has(y * w + x + 1))
+              ink.fillRect(x + 0.895, y, 0.06, 1);
+            if (!aisles.has((y - 1) * w + x))
+              ink.fillRect(x, y + 0.045, 1, 0.06);
+            if (!aisles.has((y + 1) * w + x))
+              ink.fillRect(x, y + 0.895, 1, 0.06);
+          }
+        } else if (warehouse) {
+          ink.fillStyle = "#d96b25";
+          for (const z of [0.055, 0.875])
+            ink.fillRect(x + 0.05, y + z, 0.9, 0.07);
+          for (const u of [0.09, 0.52]) {
+            ink.fillStyle = "#bda27c";
+            ink.fillRect(x + u, y + 0.17, 0.38, 0.66);
+            ink.fillStyle = "#ebd1ac";
+            ink.fillRect(x + u + 0.16, y + 0.17, 0.06, 0.66);
+          }
+        }
+      }
+    if (
+      frame.kind === "preview" &&
+      previewGeometry(w, h, (x, y) => !aisles.has(y * w + x))
+    ) {
+      paintLoops(ink, h, true);
+    } else if (warehouse) {
+      ink.scale(0.01, 0.01);
+      ink.font = "bold 35px sans-serif";
+      ink.fillStyle = "#484941";
+      for (let x = 0; x < w - 2; x += 13)
+        for (let y = 0; y < h; y += 7) {
+          const zone = 1 + x / 13 + (y / 7) * Math.ceil(w / 13);
+          if (aisles.has(y * w + x + 1))
+            ink.fillText(
+              "Z" + String(zone).padStart(2, "0"),
+              100 * x + 116,
+              100 * y + 63,
+            );
+        }
     }
   }
   function box(x: number, y: number) {
@@ -92,16 +142,16 @@ export function openPlan(
       ctx.save();
       ctx.translate(s.x + 13, 7 + s.z);
       ctx.scale(1, s.side);
-      ctx.fillStyle = s.pick ? "#22d3ee" : "#fb923c";
+      ctx.fillStyle = s.pick ? "#39845b" : "#d96b25";
       ctx.fillRect(-0.39, 0.51, 0.78, 1.38);
-      ctx.fillStyle = "#0c1d33";
+      ctx.fillStyle = "#3d403d";
       ctx.fillRect(-0.335, 0.51, 0.67, 1.38);
-      ctx.fillStyle = "#92a6bd";
+      ctx.fillStyle = "#a3a49f";
       for (let i = 0; i < 10; i++)
         ctx.fillRect(-0.3, 0.54 + i * 0.13, 0.6, 0.086);
       if (s.boxZ !== null) box(0, Math.abs(s.boxZ) - 5.5);
       ctx.lineWidth = 0.05;
-      ctx.strokeStyle = s.vacuum ? "#57ff99" : "#e2e8f0";
+      ctx.strokeStyle = s.vacuum ? "#39845b" : "#e2e8f0";
       ctx.strokeRect(-0.13, Math.abs(s.headZ) - 5.63, 0.26, 0.26);
       ctx.restore();
     }
@@ -110,8 +160,8 @@ export function openPlan(
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(-yaw);
-      const tint = ["", "#4dd5ff", "#bdabff", "#ffc768"][kind];
-      ctx.fillStyle = owner < 0 ? "#0b1728ad" : "#15253d";
+      const tint = ["", "#699479", "#d96b25", "#d9ac68"][kind];
+      ctx.fillStyle = owner < 0 ? "#514d44a0" : "#494842";
       ctx.fillRect(-0.44, -0.418, 0.88, 0.836);
       ctx.lineWidth = Math.max(0.042, 1.25 / scale);
       ctx.strokeStyle = tint;
@@ -120,7 +170,7 @@ export function openPlan(
       if (kind === 1) {
         ctx.fillRect(-0.55, -0.31, 0.085, 0.62);
         ctx.fillRect(-0.32, -0.295, 0.64, 0.59);
-        ctx.fillStyle = "#0b83cc";
+        ctx.fillStyle = "#414941";
         ctx.fillRect(-0.275, -0.24, 0.55, 0.48);
       } else if (kind === 2) {
         for (const y of [-0.3, -0.047, 0.21])
@@ -131,7 +181,7 @@ export function openPlan(
         for (const x of [-0.19, 0.12]) ctx.fillRect(x, -0.31, 0.07, 0.62);
       }
       if (owner >= 0) {
-        ctx.fillStyle = lift === 1 ? "#54ffbd" : "#f9fea1";
+        ctx.fillStyle = lift === 1 ? "#39845b" : "#e9b936";
         ctx.beginPath();
         ctx.moveTo(0.53, 0);
         ctx.lineTo(0.31, -0.155);
@@ -164,20 +214,33 @@ export function openPlan(
       canvas.height = H;
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.fillStyle = "#101a27";
+    ctx.fillStyle = "#bdbbb5";
     ctx.fillRect(0, 0, w, h);
     const r = frame.robots[slot];
+    // The short landscape layout places both HUD stacks at the sides.
+    // In portrait the camera controls sit just above the minimap.
+    const fullHeight = clean || follow || inset > 0;
+    const compact = w >= 540 && h < 300;
+    const upper = fullHeight ? 0 : compact ? 34 : w < 640 ? 40 : 56;
+    const lower = fullHeight
+      ? 0
+      : compact
+        ? 58
+        : w < 640
+          ? 136
+          : Math.min(140, h * 0.16);
     const scale = follow
       ? Math.min(w, h) / 5
       : Math.min(
-          (w - 26) / (bounds.widthCells + 0.25),
-          (h - 26) / (bounds.heightCells + (frame.conveyors ? 1.1 : 0.25)),
+          (w - (inset ? 2 * inset : 26)) / (bounds.widthCells + 0.25),
+          Math.max(1, h - upper - lower - 18) /
+            (bounds.heightCells + (frame.conveyors ? 1.1 : 0.25)),
         );
     const center = follow
       ? planPoint(bounds, r.x, r.y)
       : { x: bounds.widthCells / 2, y: bounds.heightCells / 2 };
     const left = w * 0.5 - center.x * scale,
-      top = h * 0.5 - center.y * scale;
+      top = (h + upper - lower) * 0.5 - center.y * scale;
     ctx.drawImage(
       floor,
       left,
@@ -187,16 +250,24 @@ export function openPlan(
     );
     ctx.translate(left, top);
     ctx.scale(scale, scale);
-    const highlight =
-      slot < Math.ceil(frame.robots.length / 2) ? "#5eedff" : "#ffb859";
+    const highlight = "#996300";
+    drawHandling(frame, scale);
     if (!clean) {
       const goal = planPoint(bounds, ...r.goal);
-      ctx.strokeStyle = "#d2bfff";
-      ctx.lineWidth = 0.075;
+      ctx.strokeStyle = "#674e0d";
+      ctx.lineWidth = Math.max(0.055, 1.3 / scale);
       ctx.beginPath();
-      ctx.arc(goal.x, goal.y, 0.424, 0, Math.PI * 2);
+      ctx.moveTo(goal.x, goal.y - 0.45);
+      ctx.lineTo(goal.x + 0.45, goal.y);
+      ctx.lineTo(goal.x, goal.y + 0.45);
+      ctx.lineTo(goal.x - 0.45, goal.y);
+      ctx.closePath();
+      ctx.fillStyle = "#ffcf54";
+      ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#b897ff55";
+      ctx.beginPath();
+      ctx.arc(goal.x, goal.y, 0.1, 0, Math.PI * 2);
+      ctx.fillStyle = "#242422";
       ctx.fill();
     }
     hit = Math.max(9, scale * 0.5);
@@ -204,70 +275,48 @@ export function openPlan(
       const { x, y } = planPoint(bounds, robot.x, robot.y);
       ctx.save();
       ctx.translate(x, y);
-      if (!clean && i === slot && !frame.cargo) {
+      if (!clean && i === slot) {
         ctx.strokeStyle = highlight;
         ctx.lineWidth = Math.max(0.05, 1.7 / scale);
         ctx.beginPath();
-        ctx.arc(0, 0, 0.48, 0, Math.PI * 2);
+        ctx.arc(0, 0, 0.59, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.save();
       ctx.rotate(-(robot.yawRadians ?? labYaw(robot.heading)));
       ctx.beginPath();
       ctx.roundRect(-0.4, -0.29, 0.8, 0.58, 0.105);
-      ctx.fillStyle = robot.held ? "#f5a542" : "#f5f8fc";
+      ctx.fillStyle = robot.held
+        ? "#cc4037"
+        : !clean && i === slot
+          ? "#ffda76"
+          : "#f6f5f1";
       ctx.fill();
       ctx.lineWidth = 0.036;
-      ctx.strokeStyle = "#132638";
+      ctx.strokeStyle = "#242422";
       ctx.stroke();
-      ctx.fillStyle = "#0c7899";
-      ctx.fillRect(0.24, -0.215, 0.095, 0.43);
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = robot.held ? "#fff" : "#286c48";
+      ctx.beginPath();
+      ctx.moveTo(0.23, -0.185);
+      ctx.lineTo(0.39, 0);
+      ctx.lineTo(0.23, 0.185);
+      ctx.fill();
+      ctx.fillStyle = "#555952";
       ctx.fillRect(-0.343, -0.17, 0.038, 0.34);
       ctx.restore();
-      if ((!clean && scale >= 14) || robot.held) {
+      if (!clean && (scale >= 14 || robot.held)) {
         // Use normal CSS font sizes even at metre-scale zoom. Subpixel font
         // metrics can shift the digits apart on some canvas implementations.
         ctx.scale(0.01, 0.01);
-        ctx.font = i >= 9 ? "bold 29px system-ui" : "bold 35px system-ui";
+        ctx.font = "bold " + (i >= 99 ? 24 : i >= 9 ? 32 : 38) + "px system-ui";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillStyle = "#101923";
+        ctx.fillStyle = robot.held ? "#fff" : "#242422";
         ctx.fillText(robot.held ? "!" : String(i + 1), -2, 1);
       }
       ctx.restore();
       return { x: left + x * scale, y: top + y * scale };
     });
-    drawHandling(frame, scale);
-    if (frame.cargo && !clean) {
-      for (const [i, p] of picks.entries()) {
-        const x = (p.x - left) / scale,
-          y = (p.y - top) / scale;
-        if (i === slot) {
-          ctx.strokeStyle = highlight;
-          ctx.lineWidth = Math.max(0.045, 1.75 / scale);
-          ctx.beginPath();
-          ctx.arc(x, y, 0.63, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        const load = frame.cargo.some((c) => c[5] === i);
-        if (load && scale >= 15) {
-          ctx.beginPath();
-          ctx.arc(x, y, 0.21, 0, Math.PI * 2);
-          ctx.fillStyle = "#162134";
-          ctx.fill();
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.scale(0.01, 0.01);
-          ctx.font = "bold 28px system-ui";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = "#fff";
-          ctx.fillText(String(i + 1), 0, 1);
-          ctx.restore();
-        }
-      }
-    }
   }
   return {
     backend: "2D",

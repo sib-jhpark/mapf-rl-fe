@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Training scene frame times</title>
+  <style>
+    canvas {
+      width: 960px;
+      height: 540px;
+    }
+    #view {
+      position: relative;
+      width: fit-content;
+    }
+  </style>
+  <div id="view">
+    <canvas></canvas>
+    <div class="amr-pins"></div>
+  </div>
+  <pre id="results"></pre>
+  <script type="module">
+    import "/src/components/training/observer.css";
+    import { openTrainingScene } from "/src/components/training/trainingScene.ts";
+    import { poseAt } from "/src/components/training/playback.ts";
+    import { adaptTrajectory } from "/src/contracts/adapters/localTraining.ts";
+    const clip = adaptTrajectory(
+      await (await fetch("/models/preview-24.json")).json(),
+      "preview",
+    );
+    const options = new URLSearchParams(location.search);
+    const seconds = Number(options.get("seconds") || 30);
+    // Fixed replay ticks keep both passes of a before/after comparison on
+    // identical geometry even when one renderer misses many more frames.
+    const samples = Number(options.get("frames") || 0);
+    const quality = options.get("quality") || "auto";
+    const lifetime = new AbortController();
+    const canvas = document.querySelector("canvas");
+    const results = document.querySelector("#results");
+    const report = (line) => {
+      console.log(line);
+      results.textContent += line + "\n";
+    };
+    function discard(reason) {
+      results.textContent = "";
+      report(reason + " Measurements discarded.");
+      lifetime.abort();
+    }
+    try {
+      const view = await openTrainingScene(
+        canvas,
+        lifetime.signal,
+        () => discard("Device lost."),
+        () => {},
+        document.querySelector(".amr-pins"),
+        () => {},
+        options.get("backend") === "webgl",
+      );
+      report(
+        view.backend +
+          " " +
+          quality +
+          " 960 × 540 CSS pixels. Frame intervals include presentation scheduling. Heap is JS only." +
+          (samples ? " Fixed samples at 85 ms steps from 32 s." : ""),
+      );
+      const next = async () => {
+        const now = await new Promise(requestAnimationFrame);
+        lifetime.signal.throwIfAborted();
+        return now;
+      };
+      const memory = () =>
+        performance.memory
+          ? (performance.memory.usedJSHeapSize / 1048576).toFixed(1)
+          : "n/a";
+      for (const count of [20, 24, 30, 100]) {
+        for (const follow of [false, true]) {
+          const start = await next();
+          let previous, initial, firstSample;
+          let index = -4;
+          const times = [];
+          // Only 24 is a recording. The other fleets sample the same aisles
+          // without payloads, to measure renderer scaling independently of Core.
+          while (true) {
+            const now = await next();
+            const elapsed = samples ? 32000 + index * 85 : now - start;
+            const frame = poseAt(clip, elapsed);
+            if (count !== 24) {
+              frame.kind = "continuous";
+              delete frame.cargo;
+              delete frame.conveyors;
+              delete frame.cartons;
+              frame.robots = Array.from({ length: count }, (_, i) => {
+                const [x, y] =
+                  frame.free[Math.floor((i * frame.free.length) / count)];
+                return {
+                  ...frame.robots[i % 24],
+                  x: x + 0.12 * Math.sin(elapsed / 550 + i),
+                  y,
+                  held: i === 3,
+                };
+              });
+            }
+            view.draw(frame, 0, follow, {
+              low: follow,
+              quality,
+              cap: 60,
+              ids: false,
+              clean: false,
+              moving: true,
+            });
+            if (samples ? index++ < 0 : now - start < 2500) continue;
+            if (!previous) {
+              initial = memory();
+              firstSample = now;
+            } else times.push(now - previous);
+            previous = now;
+            if (
+              samples
+                ? times.length >= samples
+                : times.length >= 8 && now - firstSample >= seconds * 1000
+            )
+              break;
+          }
+          times.sort((a, b) => a - b);
+          const mean = times.reduce((a, b) => a + b, 0) / times.length;
+          report(
+            [
+              count,
+              follow ? "floor" : "overview",
+              canvas.width + " × " + canvas.height + " internal",
+              times.length + " frames",
+              mean.toFixed(1) + " ms mean",
+              times[Math.floor(times.length * 0.95)].toFixed(1) + " ms p95",
+              (1000 / mean).toFixed(2) + " fps",
+              initial + " to " + memory() + " MiB",
+            ].join(" | "),
+          );
+        }
+      }
+      await next();
+      report("Finished");
+    } catch (error) {
+      // A draw can fail before the browser dispatches webglcontextlost.
+      if (!lifetime.signal.aborted) {
+        discard("Rendering failed. " + error.message);
+        console.error(error);
+      }
+    } finally {
+      lifetime.abort();
+    }
+  </script>
+</html>

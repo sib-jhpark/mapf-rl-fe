@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { markChassis } from "./silhouette.ts";
 import { maxTrainingRobots } from "../../contracts/adapters/localTraining.ts";
 
 // Atlas of enamel number plates. The same mark is legible from either side
@@ -20,7 +21,7 @@ function buildAtlas() {
     g.fillRect(1, 1, 190, 1);
     g.fillStyle = "#f5fbff";
     g.fillText("AMR  " + String(i + 1).padStart(2, "0"), 96, 17);
-    g.fillStyle = "#67f3ff";
+    g.fillStyle = "#39845b";
     g.fillRect(2, 28, 188, 2);
     g.transform(1, 0, -0.45, 1, 7, 0);
     g.fillStyle = "#ffbc43";
@@ -73,6 +74,10 @@ export function chassisPlates() {
     geometry,
     new THREE.MeshBasicMaterial({ map: buildAtlas(), toneMapped: false }),
   );
+  // The enamel is part of the visible robot. Exclude it from the
+  // hidden-body pass even where it stands proud of the powder coat.
+  mesh.renderOrder = 1;
+  markChassis(mesh.material);
   mesh.frustumCulled = false;
   mesh.name = "AMR number plates";
   const p = new THREE.Vector3();

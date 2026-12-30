@@ -5,11 +5,11 @@ import type { StationPose } from "../../contracts/adapters/localTraining.ts";
 
 const steel = 0x92a8b8,
   white = 0xe8edef,
-  navy = 0x1c3349,
+  navy = 0x393b38,
   black = 0x14202a;
-const blue = 0x155fa3,
+const blue = 0x555952,
   yellow = 0xffb521,
-  orange = 0xf77422;
+  orange = 0xd96b25;
 
 // Bake fittings into a single indexed geometry per moving assembly or finish.
 class Parts {
@@ -231,7 +231,8 @@ function transferHead() {
 }
 
 export function createConveyors() {
-  const group = new THREE.Group();
+  const group = new THREE.Group(),
+    fixed = new THREE.Group();
   group.name = "Carton transfer stations";
   const gantry = station(),
     tool = transferHead();
@@ -271,7 +272,7 @@ export function createConveyors() {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
     }
-    group.add(mesh);
+    (dynamic ? group : fixed).add(mesh);
     return mesh;
   }
 
@@ -305,7 +306,7 @@ export function createConveyors() {
         frame.setMatrixAt(i, matrix);
         rollers.setMatrixAt(i, matrix);
         status.setMatrixAt(i, matrix);
-        status.setColorAt(i, tint.setHex(p.pick ? 0x4cecff : 0xffc04c));
+        status.setColorAt(i, tint.setHex(p.pick ? 0x39845b : 0xffc04c));
       }
       for (const mesh of [frame, rollers, status]) {
         mesh.count = count;
@@ -321,7 +322,7 @@ export function createConveyors() {
       matrix.makeTranslation(p.x, p.headY, p.headZ);
       gripper.setMatrixAt(i, matrix);
       vacuum.setMatrixAt(i, matrix);
-      vacuum.setColorAt(i, tint.setHex(p.vacuum ? 0x6cffa0 : 0xffae32));
+      vacuum.setColorAt(i, tint.setHex(p.vacuum ? 0x39845b : 0xffae32));
       // Two overlapping telescopic stages between the chuck and servo saddle.
       const base = p.headY + 0.17;
       const stroke = Math.max(0.005, 1.99 - base);
@@ -347,5 +348,5 @@ export function createConveyors() {
     }
     if (vacuum.instanceColor) vacuum.instanceColor.needsUpdate = true;
   }
-  return { group, update };
+  return { group, fixed, update };
 }

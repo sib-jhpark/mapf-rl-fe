@@ -8,6 +8,8 @@ import {
   bindCamera,
   floorShot,
   rackCamera,
+  rackHeight,
+  cameraClearance,
 } from "../src/components/training/tracking.ts";
 import { retainWarehouse } from "../src/components/training/trainingScene.ts";
 
@@ -92,7 +94,7 @@ test("Low tracking clears racks at cell centres and between adjacent ticks", () 
         for (let i = 1; i <= 100; i++) {
           const t = i / 100;
           const height = 0.1 + t * (shot.target + shot.dy - 0.1);
-          if (height > 1.019) break;
+          if (height > rackHeight) break;
           if (
             Math.abs(u + shot.dx * t - rack.x) < 0.5 &&
             Math.abs(v + shot.dz * t - rack.z) < 0.5
@@ -107,4 +109,45 @@ test("Low tracking clears racks at cell centres and between adjacent ticks", () 
       if (cells.has(x + 12 * (y + 1))) check(p.x, p.z - t);
     }
   }
+});
+
+test("Both signs and axis-aligned camera arms clear the full height of storage", () => {
+  const cells = [
+    [-1, -1],
+    [1, -1],
+    [-1, 1],
+    [1, 1],
+    [0, -1],
+    [0, 1],
+    [-1, 0],
+    [1, 0],
+  ];
+  const bounds = trainingBounds(cells);
+  const guard = rackCamera(cells, bounds);
+  for (const [x, y] of cells) {
+    const p = scenePosition(bounds, { x, y });
+    const arm = guard(p.x, p.z, {
+      dx: -x * 2,
+      dz: y * 2,
+      dy: 1.1,
+      target: 0.4,
+    });
+    for (let i = 0; i <= 100; i++) {
+      const t = i / 100;
+      if (Math.abs(p.x + t * arm.dx) < 0.5 && Math.abs(p.z + t * arm.dz) < 0.5)
+        assert.ok(arm.target + arm.dy * t > rackHeight);
+    }
+  }
+});
+
+test("The lens clears the gantry, raised mobile rack and reserve aisles", () => {
+  const frame = {
+    conveyors: [{ x: 3.5, z: -5.5, side: -1 }],
+    cargo: [[2, 0, 0, 0, 1, 0]],
+  };
+  const p = scenePosition(map, { x: 0, y: 0 });
+  assert.ok(cameraClearance(3.935, -6.817, frame, map) > 2.26);
+  assert.ok(cameraClearance(p.x, p.z, frame, map) > 1.45);
+  assert.ok(cameraClearance(0, map.heightCells / 2 + 5.5, frame, map) > 7.9);
+  assert.ok(cameraClearance(0, 0, frame, map) < 0.5);
 });

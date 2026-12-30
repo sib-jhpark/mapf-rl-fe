@@ -13,6 +13,7 @@ import {
   pickVehicle,
 } from "../src/components/training/observerProjection.ts";
 import { nextFrameTime, poseAt } from "../src/components/training/playback.ts";
+import { previewGeometry } from "../src/components/training/previewLanes.ts";
 
 const demo = adaptTrajectory(
   JSON.parse(
@@ -25,6 +26,15 @@ const demo = adaptTrajectory(
 );
 const schedule = deliverySchedule(demo);
 const at = (tick) => observerStats(poseAt(demo, tick * demo.tickMs), schedule);
+
+test("Both maps use the demo's floor markings only on its north-up 26 by 14 layout", () => {
+  const cells = new Set(demo.free.map(([x, y]) => x + 26 * (13 - y)));
+  const occupied = (x, y) => !cells.has(x + 26 * y);
+  assert.ok(previewGeometry(26, 14, occupied));
+  assert.equal(previewGeometry(26, 15, occupied), false);
+  cells.add(2 + 26 * 2);
+  assert.equal(previewGeometry(26, 14, occupied), false);
+});
 
 test("Preview counts 72 parked loads and 12 carton discharges per loop without accumulating seek state", () => {
   assert.equal(schedule.length, 24);
@@ -259,4 +269,41 @@ test("Both tracking cameras clear the conveyor masts throughout the recording", 
             }
       }
   }
+});
+
+test("The monitor summary follows a seek, rewind and repeated preview loop", () => {
+  for (const tick of [320, 0, demo.periodTicks + 320]) {
+    const rows = at(tick);
+    assert.equal(rows.length, 24);
+    assert.equal(
+      rows.reduce((total, row) => total + row.jobs, 0),
+      tick === 0 ? 0 : 27,
+    );
+    if (tick === 0) continue;
+    assert.equal(rows.filter((row) => row.phase === "carry").length, 11);
+    assert.equal(rows[0].kind, 3);
+    assert.equal(rows[0].phase, "carry");
+    assert.equal(rows[0].jobs, 1);
+  }
+});
+
+test("The roster keeps the 100th vehicle and reports its protective hold", () => {
+  const frame = {
+    kind: "continuous",
+    robots: Array.from({ length: 100 }, (_, slot) => ({
+      heading: 1,
+      jobs: slot,
+      held: slot === 99,
+    })),
+  };
+  const rows = observerStats(frame);
+  assert.equal(rows.length, 100);
+  assert.deepEqual(
+    rows.filter((row) => row.phase === "held").map((row) => row.slot),
+    [99],
+  );
+  assert.equal(
+    rows.reduce((total, row) => total + row.jobs, 0),
+    4950,
+  );
 });

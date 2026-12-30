@@ -5,21 +5,36 @@ import {
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
-import { lightWarehouse } from "../map/three/lighting.ts";
+import { overviewCache } from "./overviewCache.ts";
+import { loadWarehouseAssets } from "./warehouseAssets.ts";
+import {
+  adaptiveQuality,
+  pixelBudget,
+  profiles,
+  type Profile,
+} from "./quality.ts";
 import { release } from "../map/three/scene.ts";
 import { labYaw, trainingBounds } from "./geometry.ts";
 import { createTrainingWarehouse } from "./warehouseStage.ts";
 import { createCargo } from "./cargo.ts";
 import { createConveyors, cartonGeometry } from "./conveyor.ts";
 import { loadFleet } from "./trainingFleet.ts";
-import { type CameraOptions, type Display } from "./playback.ts";
+import { overviewInset, type CameraOptions, type Display } from "./playback.ts";
 import { fleetMarkers } from "./fleetMarkers.ts";
-import { bindCamera, floorShot, previewCamera, rackCamera } from "./tracking.ts";
+import {
+  bindCamera,
+  cameraClearance,
+  floorShot,
+  previewCamera,
+  rackCamera,
+} from "./tracking.ts";
 
 type Layout = Pick<TrainingFrame, "kind" | "free">;
 type Warehouse = Layout & {
+  roof: THREE.Group;
+  concrete: THREE.MeshStandardMaterial;
   group: THREE.Group;
-  shot?: ReturnType<typeof rackCamera>;
+  shot: ReturnType<typeof rackCamera>;
 };
 
 function sameCells(a: TrainingFrame["free"], b: TrainingFrame["free"]) {
@@ -48,7 +63,7 @@ function trackingCamera(
     const shot =
       warehouse?.kind === "preview"
         ? previewCamera(target.x, target.z, low)
-        : (warehouse?.shot?.(target.x, target.z) ?? floorShot);
+        : floorShot;
     target.y = shot.target;
     camera.position.set(shot.dx, shot.dy, shot.dz);
   } else {
@@ -65,8 +80,7 @@ function trackingRing() {
   if (!ctx) throw new Error("Tracking ring canvas unavailable");
   ctx.translate(128, 128);
   ctx.strokeStyle = ctx.fillStyle = "#fff";
-  ctx.shadowColor = "#fff";
-  ctx.shadowBlur = 7;
+
   for (let i = 0; i < 4; i++) {
     ctx.beginPath();
     ctx.arc(0, 0, 99, 0.15, Math.PI / 2 - 0.15);
@@ -107,12 +121,16 @@ export async function openTrainingScene(
   requestDraw: () => void,
   pins: HTMLDivElement,
   select: (slot: number, track: boolean) => void,
+  forceWebGL = false,
 ): Promise<Display | undefined> {
   const fleet = await loadFleet(owner);
   if (!fleet) return;
   const updateFleet = fleet.update;
   const scene = new THREE.Scene();
-  scene.add(fleet.group);
+  const fixed = new THREE.Group(),
+    mobile = new THREE.Group();
+  scene.add(fixed, mobile);
+  mobile.add(fleet.group);
   // The owner can be cancelled while WebGPU initialises. A private lifetime
   // also removes DOM listeners on a synchronous error before we return a view.
   const lifetime = new AbortController();
@@ -129,13 +147,23 @@ export async function openTrainingScene(
     }
   }
   try {
-    renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+    renderer = new THREE.WebGPURenderer({
+      canvas,
+      antialias: true,
+      stencil: true,
+      forceWebGL,
+    });
     await renderer.init();
     if (owner.aborted) {
       dispose();
       return;
     }
-    const view = setup();
+    const assets = await loadWarehouseAssets(signal);
+    if (owner.aborted) {
+      dispose();
+      return;
+    }
+    const view = setup(assets);
     owner.addEventListener("abort", dispose, { once: true });
     return view;
   } catch (error) {
@@ -143,11 +171,13 @@ export async function openTrainingScene(
     throw error;
   }
 
-  function setup(): Display {
+  function setup(
+    assets: Awaited<ReturnType<typeof loadWarehouseAssets>>,
+  ): Display {
     const updateMarkers = fleetMarkers(canvas, pins, signal, select);
     const webGPU = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
     // Preserve depth precision when fitting a long aisle in a narrow observer view.
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.22, 500);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.085, 500);
     const controls = new OrbitControls(camera, canvas);
     const updateCamera = bindCamera(controls, requestDraw, signal);
     controls.maxPolarAngle = Math.PI * 0.465;
@@ -155,37 +185,58 @@ export async function openTrainingScene(
     controls.maxDistance = 280;
     const tiles = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.978, 0.12, 0.978),
-      new THREE.MeshStandardMaterial({ color: 0x637e99, roughness: 0.64 }),
+      new THREE.MeshStandardMaterial({ color: 0xbdbbb5, roughness: 0.64 }),
       maxTrainingCells,
     );
     tiles.count = 0;
     tiles.frustumCulled = false;
-    scene.add(tiles);
+    fixed.add(tiles);
     const ring = (color: number, r: number) =>
       new THREE.Mesh(
         new THREE.RingGeometry(r - 0.047, r, 48).rotateX(-Math.PI / 2),
         new THREE.MeshBasicMaterial({ color, toneMapped: false }),
       );
     const selected = trackingRing();
-    const goal = ring(0xc3aaff, 0.38);
+    const goal = ring(0xe9b936, 0.38);
     const cargo = createCargo();
-    scene.add(goal, selected, cargo.group);
+    mobile.add(goal, selected, cargo.group);
+    const prepareOverview = overviewCache(
+      scene,
+      camera,
+      renderer,
+      fixed,
+      mobile,
+      signal,
+    );
     const pose = new THREE.Matrix4();
     let stations: ReturnType<typeof createConveyors> | undefined;
     let boxes: THREE.InstancedMesh | undefined;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
-    // Cache static rack shadows at 2048². The moving fleet uses instanced contact shading.
-    const releaseLights = lightWarehouse(scene, 65, false);
-    signal.addEventListener("abort", releaseLights, { once: true });
-    const sun = scene.children.find(
-      (x) => x instanceof THREE.DirectionalLight && x.castShadow,
-    ) as THREE.DirectionalLight;
+    scene.background = new THREE.Color(0xc3c0b8);
+    scene.environment = assets.environment;
+    scene.environmentIntensity = 0.48;
+    const sun = new THREE.DirectionalLight(0xffefd5, 2.1);
+    sun.position.set(-27, 65, 23);
+    sun.castShadow = true;
     sun.shadow.autoUpdate = false;
-    sun.intensity = 2.12;
-    scene.environmentIntensity = 0.68;
-    const mist = new THREE.FogExp2(0x8295a6, 0.009);
+    sun.shadow.camera.far = 220;
+    sun.shadow.bias = -0.00008;
+    sun.shadow.normalBias = 0.009;
+    sun.shadow.radius = 2;
+    scene.add(
+      sun,
+      sun.target,
+      new THREE.HemisphereLight(0xfffefa, 0x938d80, 0.84),
+    );
+    signal.addEventListener("abort", () => sun.shadow.dispose(), {
+      once: true,
+    });
+    const mist = new THREE.Fog(0xd5d0c4, 27, 95);
+    const adapt = adaptiveQuality();
+    let profile: Profile = "balanced";
+    sun.shadow.mapSize.setScalar(profiles[profile].shadow);
     let warehouse: Warehouse | undefined;
     let bounds: ReturnType<typeof trainingBounds> | undefined;
     let free: TrainingFrame["free"] | undefined;
@@ -195,17 +246,28 @@ export async function openTrainingScene(
       autoTrack = true,
       previous = -1;
     const aim = new THREE.Vector3();
+    const origin = new THREE.Vector3(),
+      focus = new THREE.Vector3();
+    let transition: number | undefined;
+    let originalFov = camera.fov;
+    const reduced = window.matchMedia("(prefers-reduced-motion:reduce)");
     const frustum = new THREE.Frustum();
     controls.addEventListener("start", () => {
       autoTrack = false;
+      transition = undefined;
     });
     function track(target: THREE.Vector3) {
-      trackingCamera(camera, target, tiles.visible ? undefined : warehouse, low);
+      trackingCamera(
+        camera,
+        target,
+        tiles.visible ? undefined : warehouse,
+        low,
+      );
     }
     function fitCamera() {
       if (!bounds) return;
+      autoTrack = true;
       if (following) {
-        autoTrack = true;
         controls.target.copy(selected.position);
         track(controls.target);
       } else {
@@ -215,24 +277,35 @@ export async function openTrainingScene(
         const d = sideways ? bounds.widthCells : bounds.heightCells;
         const pad = tiles.visible ? 0.55 : 2.1;
         const distance =
-          Math.max((w + pad) / camera.aspect, (d + pad) * 0.89) /
+          Math.max((w + pad) / overviewAspect, (d + pad) * 0.89) /
             (2 * Math.tan(THREE.MathUtils.degToRad(17))) +
           d * 0.27 +
           0.35;
         controls.target.set(0, 0, 0);
         camera.position
-          .set(sideways ? 0.55 : 0, 1, sideways ? 0 : 0.55)
+          .set(sideways ? 0.69 : 0.09, 1, sideways ? 0.09 : 0.69)
           .setLength(distance);
       }
       updateCamera();
     }
     function fit() {
+      transition = undefined;
       if (!bounds) return;
       fitCamera();
       requestDraw();
     }
     let viewportWidth = 1,
       viewportHeight = 1;
+    let overviewAspect = 1;
+    let pixels = profiles[profile].pixels;
+    function updateResolution() {
+      const ratio = Math.min(
+        devicePixelRatio || 1,
+        2,
+        Math.sqrt(pixels / (viewportWidth * viewportHeight)),
+      );
+      if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+    }
     function resize() {
       if (signal.aborted) return;
       const w = canvas.clientWidth,
@@ -240,13 +313,13 @@ export async function openTrainingScene(
       if (!w || !h) return;
       viewportWidth = w;
       viewportHeight = h;
-      renderer.setPixelRatio(
-        Math.min(devicePixelRatio || 1, 2, Math.sqrt(1.55e6 / (w * h))),
-      );
+      updateResolution();
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      overviewAspect = (w - 2 * overviewInset(canvas)) / h;
       camera.updateProjectionMatrix();
-      fit();
+      if (autoTrack) fit();
+      else requestDraw();
     }
     const observer = new ResizeObserver(resize);
     signal.addEventListener("abort", () => observer.disconnect(), {
@@ -267,7 +340,7 @@ export async function openTrainingScene(
       kind = frame.kind;
       const preview = kind === "preview";
       const industrial = kind === "continuous" || preview;
-      scene.fog = preview ? mist : null;
+      scene.fog = industrial ? mist : null;
       const map = trainingBounds(free);
       const showTiles = !industrial;
       const resized =
@@ -278,19 +351,19 @@ export async function openTrainingScene(
       // Keep one continuous warehouse attached (invisible during small cases).
       // Never retain the demo warehouse or a second obsolete layout.
       if (warehouse && !retainWarehouse(warehouse, frame)) {
-        scene.remove(warehouse.group);
+        fixed.remove(warehouse.group);
         release(warehouse.group);
         warehouse = undefined;
       }
       tiles.visible = showTiles;
       if (industrial && !warehouse) {
-        const group = createTrainingWarehouse(free, preview);
-        scene.add(group);
+        const building = createTrainingWarehouse(free, preview, assets);
+        fixed.add(building.group);
         warehouse = {
           kind,
           free,
-          group,
-          shot: preview ? undefined : rackCamera(free, map),
+          ...building,
+          shot: rackCamera(free, map),
         };
       }
       if (warehouse) warehouse.group.visible = industrial;
@@ -320,16 +393,39 @@ export async function openTrainingScene(
       follow: boolean,
       options: CameraOptions,
     ) {
+      const next = adapt(
+        options.quality,
+        performance.now(),
+        options.cap,
+        options.moving,
+      );
+      if (profile !== next) {
+        profile = next;
+        sun.shadow.mapSize.setScalar(profiles[profile].shadow);
+        sun.shadow.needsUpdate = true;
+      }
+      // A live stream may settle between packets. Only an explicit pause
+      // restores the inspection resolution, avoiding repeated reallocations.
+      const budget = pixelBudget(profile, follow && !options.stopped);
+      if (pixels !== budget) {
+        pixels = budget;
+        updateResolution();
+      }
       setLayout(frame);
+      if (warehouse)
+        warehouse.concrete.aoMapIntensity =
+          profile === "high" ? 1.25 : profile === "balanced" ? 0.7 : 0;
       const map = bounds!;
       if (frame.conveyors) {
         if (!stations) {
           stations = createConveyors();
-          scene.add(stations.group);
+          mobile.add(stations.group);
+          fixed.add(stations.fixed);
         }
-        stations.group.visible = true;
+        stations.fixed.visible = stations.group.visible = true;
         stations.update(frame.conveyors);
-      } else if (stations) stations.group.visible = false;
+      } else if (stations)
+        stations.fixed.visible = stations.group.visible = false;
       if (boxes) boxes.visible = !!frame.cartons?.length;
       if (frame.cartons?.length) {
         if (!boxes) {
@@ -340,7 +436,7 @@ export async function openTrainingScene(
           );
           boxes.frustumCulled = false;
           boxes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          scene.add(boxes);
+          mobile.add(boxes);
         }
         boxes.count = 0;
         for (const i of frame.cartons) {
@@ -356,21 +452,22 @@ export async function openTrainingScene(
       selected.position.set(pos.x, 0.035, pos.z);
       selected.rotation.y = r.yawRadians ?? labYaw(r.heading);
       selected.visible = goal.visible = !options.clean;
-      selected.material.color.setHex(
-        r.held
-          ? 0xff7d61
-          : slot < Math.ceil(frame.robots.length / 2)
-            ? 0x32f1ff
-            : 0xffb641,
-      );
+      selected.material.color.setHex(r.held ? 0xcc4037 : 0xe9b936);
       const switched = previous !== slot || low !== options.low;
       low = options.low;
       previous = slot;
       if (following !== follow || (follow && switched)) {
+        if (!reduced.matches && !tiles.visible) {
+          origin.copy(camera.position);
+          originalFov = camera.fov;
+          focus.copy(controls.target);
+          transition = performance.now();
+        }
         following = follow;
         controls.enablePan = !follow;
         fitCamera();
-      } else if (following) {
+      } else if (transition !== undefined) fitCamera();
+      else if (following) {
         aim.copy(selected.position);
         if (autoTrack) track(aim);
         else {
@@ -379,6 +476,46 @@ export async function openTrainingScene(
         }
         controls.target.copy(aim);
         updateCamera();
+      }
+      let fov = following && low ? 56 : 34;
+      if (transition !== undefined) {
+        const t = THREE.MathUtils.smoothstep(
+          performance.now() - transition,
+          0,
+          720,
+        );
+        if (t < 1) {
+          fov = THREE.MathUtils.lerp(originalFov, fov, t);
+          camera.position.lerp(origin, 1 - t);
+          controls.target.lerp(focus, 1 - t);
+          camera.position.y += Math.sin(Math.PI * t) * 3;
+          updateCamera();
+          requestDraw();
+        } else transition = undefined;
+      }
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+      if (warehouse && !tiles.visible) {
+        const eye = camera.position;
+        if (eye.y < 8.1) {
+          const target = controls.target;
+          const arm = warehouse.shot(target.x, target.z, {
+            dx: eye.x - target.x,
+            dy: eye.y - target.y,
+            dz: eye.z - target.z,
+            target: target.y,
+          });
+          eye.set(target.x + arm.dx, target.y + arm.dy, target.z + arm.dz);
+          eye.y = Math.max(eye.y, cameraClearance(eye.x, eye.z, frame, map));
+          updateCamera();
+        }
+        warehouse.roof.visible = eye.y < 9.9;
+        mist.near = following
+          ? 13
+          : Math.max(30, camera.position.length() + 12);
+        mist.far = mist.near + 48;
       }
       const p = scenePosition(map, { x: r.goal[0], y: r.goal[1] });
       goal.position.set(p.x, 0.035, p.z);
@@ -390,7 +527,16 @@ export async function openTrainingScene(
         ),
         camera.coordinateSystem,
       );
-      updateFleet(frame, map, camera, frustum, viewportHeight, slot);
+      updateFleet(
+        frame,
+        map,
+        camera,
+        frustum,
+        viewportHeight,
+        slot,
+        options.clean,
+        profiles[profile].detail,
+      );
       cargo.update(frame, map, frustum);
       updateMarkers(
         frame,
@@ -402,6 +548,14 @@ export async function openTrainingScene(
         options.ids,
         options.clean,
         follow,
+      );
+      prepareOverview(
+        !follow &&
+          transition === undefined &&
+          !tiles.visible &&
+          !sun.shadow.needsUpdate &&
+          profile !== "high" &&
+          canvas.width * canvas.height <= 1200000,
       );
       renderer.render(scene, camera);
     }
