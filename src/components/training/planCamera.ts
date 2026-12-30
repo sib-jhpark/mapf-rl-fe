@@ -21,6 +21,7 @@ type WindowSize = {
   fit: number;
   width: number;
   height: number;
+  home?: Point & { zoom: number };
 };
 const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, n));
@@ -68,7 +69,8 @@ export class PlanCamera {
       this.manual = true;
     } else if (this.following || !this.manual) {
       this.reset();
-      this.center = { x: view.width / 2, y: view.height / 2 };
+      if (view.home) this.zoom = clamp(view.home.zoom, 0.5, 32);
+      this.center = view.home ?? { x: view.width / 2, y: view.height / 2 };
     }
     this.following = !!target;
   }

@@ -206,6 +206,12 @@ html:has(.amr-hud) {
   border-top-color: var(--pin-fill);
   border-bottom: 0;
 }
+.amr-pin.fc-pin {
+  width: 35px;
+}
+.amr-pin.fc-pin::after {
+  left: 14px;
+}
 .amr-pin.is-selected {
   --pin-fill: var(--gold);
   color: var(--ink);

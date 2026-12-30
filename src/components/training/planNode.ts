@@ -1,4 +1,17 @@
 import {
+  fulfillmentCells,
+  cell as gridIndex,
+  portSymbol,
+  portByCell,
+  belts,
+  docks,
+  equipment,
+  chargers as fcChargers,
+  groups,
+  type PortKind,
+  type Model,
+} from "../../domain/map/fulfillment.ts";
+import {
   maxTrainingCells,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
@@ -27,7 +40,12 @@ export type PlanNode = GridCell &
       | "place"
       | "buffer"
       | "charger"
-      | "conveyor";
+      | "conveyor"
+      | "workstation"
+      | "pillar"
+      | "dock";
+    service?: PortKind;
+    model?: Model | "PM";
     traversable: boolean;
     zone?: string;
     incoming?: boolean;
@@ -51,7 +69,12 @@ export function planNodeAt(
   const world = cellToWorld(cell, bounds.resolutionMeters, bounds.origin);
   const traversable = free.some(([x, y]) => x === world.x && y === world.y);
   // Sparse maps only draw the listed cells, never the gaps between them.
-  if (!traversable && widthCells * heightCells > maxTrainingCells) return;
+  if (
+    free !== fulfillmentCells &&
+    !traversable &&
+    widthCells * heightCells > maxTrainingCells
+  )
+    return;
   const node: PlanNode = {
     ...cell,
     ...world,
@@ -59,6 +82,57 @@ export function planNodeAt(
     traversable,
     type: traversable ? "waypoint" : "rack",
   };
+  if (free === fulfillmentCells) {
+    const { x, y } = world;
+    const port = portByCell.get(gridIndex(x, y));
+    const key = equipment(x, y);
+    const chargerIndex = fcChargers.findIndex(
+      (c) => c.name === key || c.name === port?.name,
+    );
+    if (chargerIndex >= 0) {
+      const c = fcChargers[chargerIndex];
+      return {
+        ...node,
+        type: "charger",
+        chargerIndex,
+        zone: c.name,
+        model: c.type,
+      };
+    }
+    if (port)
+      return {
+        ...node,
+        type: portSymbol(port.kind),
+        service: port.kind,
+        model: port.type,
+        zone: port.name,
+      };
+    if (!key) return node;
+    if (key === "shipping" || key === "receiving") {
+      const dock = docks.find((d) => d.y === y && Math.abs(d.x - x) < 2);
+      const belt = belts.some(
+        (b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h,
+      );
+      return {
+        ...node,
+        type: dock || !belt ? "dock" : "conveyor",
+        zone: dock?.id,
+        incoming: key === "receiving",
+      };
+    }
+    if (key === "R10" || key === "R11")
+      return { ...node, type: "workstation", zone: key };
+    if (key === "R9" || key === "R12" || key === "emptyStorage")
+      return {
+        ...node,
+        type: "buffer",
+        zone: key === "emptyStorage" ? undefined : key,
+      };
+    const rack = groups.find((g) => g.zone === key);
+    return rack
+      ? { ...node, type: "rack", zone: key, model: rack.type }
+      : { ...node, type: "pillar" };
+  }
   if (!center) return node;
 
   const zone =

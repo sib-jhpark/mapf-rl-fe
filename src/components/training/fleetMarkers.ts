@@ -1,3 +1,4 @@
+import { isFulfillment, starts } from "../../domain/map/fulfillment.ts";
 import * as THREE from "three/webgpu";
 import {
   maxTrainingRobots,
@@ -89,6 +90,8 @@ export function fleetMarkers(
     following: boolean,
   ) {
     const focal = 0.5 * height * camera.projectionMatrix.elements[5];
+    const fc = isFulfillment(frame);
+    const half = fc ? 18 : 13;
     vehicleHeights(frame, heights);
     visible.length = 0;
     points.length = 0;
@@ -137,17 +140,18 @@ export function fleetMarkers(
       )
         continue;
       const labelY = Math.round(top - radius * 0.74 - 2);
-      if (labelY < 22 || labelY > height - 2 || px < 13 || px > width - 13)
+      if (labelY < 22 || labelY > height - 2 || px < half || px > width - half)
         continue;
       if (
         visible.some(
           (other) =>
-            Math.abs(other.x - px) < 26 &&
+            Math.abs(other.x - px) < 2 * half &&
             Math.abs(other.labelY! - labelY) < 22,
         )
       )
         continue;
       point.labelY = labelY;
+      point.labelHalfWidth = half;
       const index = visible.length;
       visible.push(point);
       if (!pins[index]) {
@@ -156,16 +160,22 @@ export function fleetMarkers(
         pins.push(pin);
       }
       const pin = pins[index],
-        text = (robot.held ? "!" : "") + String(slot + 1).padStart(2, "0");
+        text =
+          (robot.held ? "!" : "") +
+          (fc ? starts[slot].id : String(slot + 1).padStart(2, "0"));
       const style =
-        "amr-pin " +
+        (fc ? "amr-pin fc-pin " : "amr-pin ") +
         (slot === selected ? " is-selected" : "") +
         (robot.held ? " is-held" : "");
       if (pin.textContent !== text) pin.textContent = text;
       if (pin.className !== style) pin.className = style;
       if (pin.hidden) pin.hidden = false;
       const transform =
-        "translate3d(" + Math.round(px - 12) + "px," + (labelY - 21) + "px,0)";
+        "translate3d(" +
+        Math.round(px - half + 1) +
+        "px," +
+        (labelY - 21) +
+        "px,0)";
       if (pin.style.transform !== transform) pin.style.transform = transform;
     }
     for (let i = visible.length; i < pins.length; i++)

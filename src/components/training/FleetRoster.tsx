@@ -1,3 +1,4 @@
+import { isFulfillment } from "../../domain/map/fulfillment.ts";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   Bot,
@@ -29,7 +30,12 @@ import {
   yawToDegrees,
   yawToScreenRotationDegrees,
 } from "../../utils/coordinates/coordinates.ts";
-import { robotModels, robotSymbols, type RobotModel } from "./robotSymbols.ts";
+import {
+  fulfillmentModels,
+  robotModels,
+  robotSymbols,
+  type RobotModel,
+} from "./robotSymbols.ts";
 import { isCenterFrame } from "./centerDemo.ts";
 import { replaySpeed, type ObserverRow } from "./observerStats.ts";
 
@@ -48,7 +54,9 @@ const phaseText = {
   charge: ["충전 중", "Charging"],
 };
 function modelName(row: ObserverRow, ko: boolean) {
-  return robotSymbols[row.equipment?.model ?? "lift"][ko ? "ko" : "en"];
+  return robotSymbols[row.vehicle?.type ?? row.equipment?.model ?? "lift"][
+    ko ? "ko" : "en"
+  ];
 }
 
 function Heading({ yaw }: { yaw: number }) {
@@ -85,14 +93,14 @@ function ModelSymbol({ model }: { model: RobotModel }) {
   );
 }
 
-export function ModelLegend({ ko }: { ko: boolean }) {
+export function ModelLegend({ ko, fc = false }: { ko: boolean; fc?: boolean }) {
   return (
     <div
       className="control-model-key"
       role="group"
       aria-label={ko ? "로봇 기종 범례" : "Robot type legend"}
     >
-      {robotModels.map((model) => (
+      {(fc ? fulfillmentModels : robotModels).map((model) => (
         <span key={model}>
           <ModelSymbol model={model} />
           {robotSymbols[model][ko ? "ko" : "en"]}
@@ -132,16 +140,22 @@ export function FleetRoster({
   const [collapsed, collapse] = useState<number>();
   const control = !!controlFrame;
   useLayoutEffect(() => collapse(undefined), [slot]);
-  const mixed = controlFrame
-    ? isCenterFrame(controlFrame)
-    : rows.some((row) => row.equipment);
+  const fc = controlFrame ? isFulfillment(controlFrame) : !!rows[0]?.vehicle;
+  const models = fc ? fulfillmentModels : robotModels;
+  const mixed =
+    fc ||
+    (controlFrame
+      ? isCenterFrame(controlFrame)
+      : rows.some((row) => row.equipment));
   const filtered = rows.filter(
     (row) =>
       (!onlyHeld || row.phase === "held") &&
       (!mixed ||
         model === "all" ||
-        (row.equipment?.model ?? "lift") === model) &&
-      number(row.slot + 1).includes(query.trim()),
+        (row.vehicle?.type ?? row.equipment?.model ?? "lift") === model) &&
+      (row.vehicle?.id ?? number(row.slot + 1)).includes(
+        query.trim().toUpperCase(),
+      ),
   );
   const active = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -167,8 +181,8 @@ export function FleetRoster({
           <Search size={15} />
           <input
             type="search"
-            inputMode="numeric"
-            maxLength={3}
+            inputMode={fc ? "text" : "numeric"}
+            maxLength={fc ? 4 : 3}
             aria-label={ko ? "로봇 번호 검색" : "Find robot by ID"}
             placeholder={ko ? "로봇 ID 검색" : "Search robot ID"}
             value={query}
@@ -203,7 +217,7 @@ export function FleetRoster({
           role="group"
           aria-label={ko ? "로봇 종류" : "Robot type"}
         >
-          {(["all", ...robotModels] as const).map((value) => (
+          {(["all", ...models] as const).map((value) => (
             <button
               type="button"
               key={value}
@@ -233,21 +247,30 @@ export function FleetRoster({
             value={model}
             onChange={(e) => setModel(e.target.value)}
           >
-            {["all", "lift", "roller", "stacker"].map((value, i) => (
+            {(["all", ...models] as const).map((value, i) => (
               <option key={value} value={value}>
-                {
-                  (ko
-                    ? ["전체 기종", "저상형 AMR", "컨베이어 AMR", "고층 랙 AMR"]
-                    : ["All models", "Lift AMR", "Roller AMR", "High-bay AMR"])[
-                    i
-                  ]
-                }
+                {fc && value !== "all"
+                  ? robotSymbols[value][ko ? "ko" : "en"]
+                  : (ko
+                      ? [
+                          "전체 기종",
+                          "저상형 AMR",
+                          "컨베이어 AMR",
+                          "고층 랙 AMR",
+                        ]
+                      : [
+                          "All models",
+                          "Lift AMR",
+                          "Roller AMR",
+                          "High-bay AMR",
+                        ])[i]}
                 {" · "}
                 {
                   rows.filter(
                     (r) =>
                       value === "all" ||
-                      (r.equipment?.model ?? "lift") === value,
+                      (r.vehicle?.type ?? r.equipment?.model ?? "lift") ===
+                        value,
                   ).length
                 }
               </option>
@@ -256,7 +279,7 @@ export function FleetRoster({
         )
       )}
       <div className="oh-legend">
-        <b>AMR</b>
+        <b>{fc ? "ID" : "AMR"}</b>
         <span>{ko ? "상태" : "Status"}</span>
         <span>{ko ? "완료" : "Done"}</span>
       </div>
@@ -316,14 +339,20 @@ export function FleetRoster({
                     <i>
                       {mixed ? (
                         <>
-                          <ModelSymbol model={row.equipment?.model ?? "lift"} />
+                          <ModelSymbol
+                            model={
+                              row.vehicle?.type ??
+                              row.equipment?.model ??
+                              "lift"
+                            }
+                          />
                           <span className="sr-only">{modelName(row, ko)}</span>
                         </>
                       ) : (
                         <Bot size={14} />
                       )}
                     </i>
-                    robot-{number(row.slot + 1)}
+                    {row.vehicle?.id ?? "robot-" + number(row.slot + 1)}
                   </strong>
                   <span className="oh-load" data-phase={row.phase}>
                     <Icon size={12} />
@@ -348,7 +377,8 @@ export function FleetRoster({
                           {ko ? "목표" : "Goal"} ({r.goal.join(", ")})
                         </>
                       ) : (
-                        modelName(row, ko) + " AMR"
+                        modelName(row, ko) +
+                        (row.vehicle?.type === "G" ? "" : " AMR")
                       )}
                       <span>
                         {ko ? "완료" : "Done"} {row.jobs}
@@ -369,8 +399,7 @@ export function FleetRoster({
               aria-pressed={chosen}
               data-held={held}
               aria-label={
-                "AMR " +
-                number(row.slot + 1) +
+                (row.vehicle?.id ?? "AMR " + number(row.slot + 1)) +
                 " · " +
                 label +
                 " · " +
@@ -392,7 +421,7 @@ export function FleetRoster({
                     }}
                   />
                 </i>
-                {number(row.slot + 1)}
+                {row.vehicle?.id ?? number(row.slot + 1)}
               </strong>
               <span
                 className="oh-load"
@@ -523,7 +552,7 @@ export function SelectedRobot({
         >
           <ChevronLeft size={16} />
         </button>
-        <strong>AMR {number(slot + 1)}</strong>
+        <strong>{row.vehicle?.id ?? "AMR " + number(slot + 1)}</strong>
         <button
           aria-label={ko ? "다음 로봇" : "Next robot"}
           title="→"
@@ -537,11 +566,13 @@ export function SelectedRobot({
               row.charger +
               (ko ? " · 충전 중" : " · Charging")
             : frame.kind === "preview" && !robot.held
-              ? row.equipment
-                ? equipmentDetail(row, ko)
-                : row.phase === "charge"
-                  ? robotState(row, ko)
-                  : loadDetail(frame, slot, ko)
+              ? row.vehicle
+                ? modelName(row, ko) + " · " + robotState(row, ko)
+                : row.equipment
+                  ? equipmentDetail(row, ko)
+                  : row.phase === "charge"
+                    ? robotState(row, ko)
+                    : loadDetail(frame, slot, ko)
               : robotState(row, ko)}
         </b>
       </div>

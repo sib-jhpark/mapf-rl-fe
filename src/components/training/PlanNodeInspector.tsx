@@ -1,3 +1,6 @@
+import { starts } from "../../domain/map/fulfillment.ts";
+import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
+import { robotSymbols } from "./robotSymbols.ts";
 import { useState } from "react";
 import {
   ArrowRightLeft,
@@ -9,6 +12,7 @@ import {
   PackageCheck,
   Route,
   Warehouse,
+  Truck,
   X,
 } from "lucide-react";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
@@ -26,6 +30,9 @@ const icons = {
   place: PackageCheck,
   charger: BatteryCharging,
   conveyor: ArrowRightLeft,
+  pillar: Layers,
+  workstation: Package,
+  dock: Truck,
 };
 
 export function PlanNodeInspector({
@@ -43,7 +50,11 @@ export function PlanNodeInspector({
   const { type, chargerIndex } = node;
   const Icon = icons[type];
   const meta = getNodeTypeUiMeta(
-    type === "conveyor" ? (node.incoming ? "pick" : "place") : type,
+    type === "conveyor" || type === "dock"
+      ? node.incoming
+        ? "pick"
+        : "place"
+      : type,
   );
   const text = (k: string, e: string) => (ko ? k : e);
   let name = text(meta.labelKo, meta.labelEn);
@@ -73,6 +84,60 @@ export function PlanNodeInspector({
           String(slot + 1).padStart(2, "0") +
           text(" 충전 중", " charging")
         : text("비어 있음", "Available"));
+  }
+  if (isFulfillmentFrame(frame)) {
+    if (type === "dock") {
+      name = node.incoming
+        ? text("입고장", "Receiving dock")
+        : text("출하장", "Shipping dock");
+      detail = text(
+        "차량 접안 · 로봇 진입 금지",
+        "Truck dock · No robot access",
+      );
+    } else if (node.service) {
+      name = {
+        inbound: text("입고점", "Receiving"),
+        outbound: text("출하점", "Dispatch"),
+        drop: text("운반구 반입", "Carrier drop"),
+        collect: text("운반구 회수", "Carrier return"),
+        pickup: text("박스 인수", "Box pickup"),
+        amrWait: text("AMR 대기", "AMR queue"),
+        agvWait: text("AGV 대기", "AGV queue"),
+        chargeWait: text("충전 대기", "Charge queue"),
+        charge: text("충전기", "Charger"),
+        parking: text("유휴 주차", "Parking"),
+        emptyPallet: text("빈 팔레트", "Empty pallet"),
+        emptyRack: text("빈 이동랙", "Empty rack"),
+      }[node.service];
+      detail =
+        (node.model === "PM"
+          ? "AMR"
+          : node.model
+            ? robotSymbols[node.model][ko ? "ko" : "en"]
+            : "") +
+        " · " +
+        text("통과 금지", "Endpoint only");
+    } else if (type === "workstation") {
+      name = text("박스 인계", "Box handoff");
+      detail = text("작업자 2명 · 진입 금지", "2 operators · Restricted");
+    } else if (type === "charger" && node.model && node.model !== "PM") {
+      const slot = frame.services.findIndex((s) => s?.name === node.zone);
+      name =
+        robotSymbols[node.model][ko ? "ko" : "en"] +
+        text(" 충전기", " charger");
+      detail =
+        slot >= 0
+          ? starts[slot].id + text(" 충전 중", " charging")
+          : text("비어 있음", "Available");
+    } else if (type === "rack")
+      name =
+        node.model === "P"
+          ? text("고층 랙", "High bay")
+          : text("이동식 랙", "Mobile rack");
+    else if (type === "buffer")
+      name = node.zone
+        ? text("대기 구역", "Staging area")
+        : text("빈 운반구 보관", "Empty carriers");
   }
   async function copyId() {
     try {

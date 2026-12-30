@@ -19,7 +19,7 @@ const inbound = "#ac5407";
 const outbound = "#067c93";
 const chargerColors = { low: "#08796c", roller: "#11769c", stacker: "#ac5407" };
 
-function belt(
+export function belt(
   ctx: Brush,
   color: string,
   x: number,
@@ -40,7 +40,7 @@ function belt(
   ctx.restore();
 }
 
-function rack(ctx: Brush, u: number, row: number, count: number) {
+export function rack(ctx: Brush, u: number, row: number, count: number) {
   ctx.fillStyle = "#2e4056";
   ctx.fillRect(u - 0.49, row - 0.49, 0.98, count - 0.02);
   for (let v = row; v < row + count; v++) {
@@ -60,7 +60,13 @@ function berth(ctx: Brush, x: number, y: number, color: string) {
   ctx.strokeRect(x - 0.44, y - 0.44, 0.88, 0.88);
 }
 
-function charger(ctx: Brush, x: number, y: number, color: string, id: string) {
+export function charger(
+  ctx: Brush,
+  x: number,
+  y: number,
+  color: string,
+  id: string,
+) {
   ctx.save();
   ctx.translate(x, y);
   ctx.fillStyle = color;

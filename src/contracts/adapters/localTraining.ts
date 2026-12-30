@@ -394,11 +394,15 @@ export function reconcileTraining(
   const before = a.progress?.frame;
   const progress = b.progress;
   const after = progress?.frame;
-  const rewind = before && progress && after &&
+  const rewind =
+    before &&
+    progress &&
+    after &&
     a.progress?.generation === progress.generation &&
     a.progress?.stage === progress.stage &&
     a.progress?.caseIndex === progress.caseIndex &&
-    before.scene === after.scene && before.kind === after.kind &&
+    before.scene === after.scene &&
+    before.kind === after.kind &&
     before.tick > after.tick;
   if (rewind || (progress?.seq ?? 0) <= (a.progress?.seq ?? 0)) {
     if (
@@ -413,10 +417,14 @@ export function reconcileTraining(
   // The server emits sorted free cells. Preserve their identity across polls
   // so the scene, plan and minimap can share their static geometry.
   if (
-    before && progress && after &&
+    before &&
+    progress &&
+    after &&
     before.kind === after.kind &&
     before.free.length === after.free.length &&
-    before.free.every(([x, y], i) => x === after.free[i][0] && y === after.free[i][1])
+    before.free.every(
+      ([x, y], i) => x === after.free[i][0] && y === after.free[i][1],
+    )
   ) {
     return {
       ...next,

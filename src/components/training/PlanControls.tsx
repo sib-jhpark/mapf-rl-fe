@@ -21,6 +21,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { MapCanvasHeader } from "../map/MapCanvasHeader.tsx";
+import { chargers as fcChargers } from "../../domain/map/fulfillment.ts";
+import { robotSymbols, fulfillmentModels } from "./robotSymbols.ts";
 import { chargers, chargerCounts } from "./centerLayout.ts";
 import { FleetRoster } from "./FleetRoster.tsx";
 import { replaySpeed, type ObserverRow } from "./observerStats.ts";
@@ -184,17 +186,28 @@ export function ControlMetrics({
   const moving = clip
     ? rows.filter((r) => (replaySpeed(clip, tick, r.slot) ?? 0) > 0.01).length
     : undefined;
-  const charging = rows.some((r) => r.equipment)
-    ? rows.filter((r) => r.phase === "charge").length
-    : undefined;
-  const capacity = chargerCounts
-    .map(({ model, count }) => {
-      const label = ko
-        ? { low: "저상형", roller: "컨베이어", stacker: "고층 랙" }
-        : { low: "Lift", roller: "Roller", stacker: "High bay" };
-      return label[model] + " " + count;
-    })
-    .join(" · ");
+  const fc = !!rows[0]?.vehicle;
+  const charging =
+    fc || rows.some((r) => r.equipment)
+      ? rows.filter((r) => r.phase === "charge").length
+      : undefined;
+  const capacity = fc
+    ? fulfillmentModels
+        .map(
+          (t) =>
+            robotSymbols[t][ko ? "ko" : "en"] +
+            " " +
+            fcChargers.filter((c) => c.type === t).length,
+        )
+        .join(" · ")
+    : chargerCounts
+        .map(({ model, count }) => {
+          const label = ko
+            ? { low: "저상형", roller: "컨베이어", stacker: "고층 랙" }
+            : { low: "Lift", roller: "Roller", stacker: "High bay" };
+          return label[model] + " " + count;
+        })
+        .join(" · ");
   const metrics = [
     [Bot, ko ? "전체 로봇" : "Fleet", rows.length, "#0071e3"],
     [
@@ -238,7 +251,7 @@ export function ControlMetrics({
           <b>
             {count ?? "—"}
             {Icon === BatteryCharging && charging !== undefined && (
-              <small> / {chargers.length}</small>
+              <small> / {fc ? fcChargers.length : chargers.length}</small>
             )}
           </b>
           {Icon === BatteryCharging && charging !== undefined && (
@@ -389,7 +402,7 @@ export function ControlRail({
         </div>
       ) : frame ? (
         <FleetRoster
-          key={tab}
+          key={tab + "-" + frame.scene}
           ko={ko}
           taskFrame={tasks ? frame : undefined}
           controlFrame={frame}

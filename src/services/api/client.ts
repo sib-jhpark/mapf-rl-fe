@@ -147,7 +147,9 @@ export class CoreApiClient {
     this.csrfTokenProvider = csrfTokenProvider;
   }
 
-  async fetchTraining(options: FetchSnapshotOptions & { motion?: boolean } = {}) {
+  async fetchTraining(
+    options: FetchSnapshotOptions & { motion?: boolean } = {},
+  ) {
     const path = "/api/v1/local-training" + (options.motion ? "?motion=1" : "");
     return adaptTraining(await this.getJson(path, options));
   }

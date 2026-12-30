@@ -2,6 +2,8 @@ import type {
   TrainingFrame,
   Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
+import { starts, type Robot } from "../../domain/map/fulfillment.ts";
+import { isFulfillmentClip, isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { chargers } from "./centerLayout.ts";
 import { labYaw } from "./geometry.ts";
 import {
@@ -15,6 +17,7 @@ export interface ObserverRow {
   slot: number;
   jobs: number;
   kind: 0 | 1 | 2 | 3 | 4;
+  vehicle?: Robot;
   equipment?: Handling;
   charger?: string;
   phase:
@@ -57,6 +60,10 @@ export function deliverySchedule(c: Trajectory): number[][] {
     // The discharge head releases the carton on the belt 19 ticks after arrival.
     ticks[slot].push((place + 19) % c.periodTicks);
   }
+  if (isFulfillmentClip(c))
+    c.visits.forEach((visits, i) => {
+      for (const v of visits) if (v.action === "place") ticks[i].push(v.end);
+    });
   if (isCenter(c)) centerDeliveries(ticks);
   for (const row of ticks) row.sort((a, b) => a - b);
   return ticks;
@@ -104,6 +111,19 @@ export function observerStats(
       continue;
     rows[slot].kind = 4;
     rows[slot].phase = pick ? "pick" : "place";
+  }
+  if (isFulfillmentFrame(frame)) {
+    for (const row of rows) {
+      row.vehicle = starts[row.slot];
+      const service = frame.services[row.slot];
+      if (!service || service.action === "wait") continue;
+      row.phase = service.action;
+      if (service.action === "charge") row.charger = service.name;
+      else
+        row.kind =
+          row.vehicle.type === "G" ? 4 : row.vehicle.type === "M" ? 2 : 3;
+    }
+    return rows;
   }
   const center = isCenterFrame(frame) ? frame : undefined;
   for (const row of rows) {

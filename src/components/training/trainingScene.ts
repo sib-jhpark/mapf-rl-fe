@@ -1,3 +1,6 @@
+import { createOperators } from "./fulfillmentStage.ts";
+import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
+import { fulfillmentCells, starts } from "../../domain/map/fulfillment.ts";
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import {
@@ -14,7 +17,7 @@ import {
   type Profile,
 } from "./quality.ts";
 import { release } from "../map/three/scene.ts";
-import { labYaw, trainingBounds } from "./geometry.ts";
+import { fulfillmentOverview, labYaw, trainingBounds } from "./geometry.ts";
 import { createTrainingWarehouse } from "./warehouseStage.ts";
 import { createCargo } from "./cargo.ts";
 import { createConveyors, cartonGeometry } from "./conveyor.ts";
@@ -28,6 +31,7 @@ import {
   bindCamera,
   cameraClearance,
   centerCamera,
+  fulfillmentCamera,
   floorShot,
   previewCamera,
   rackCamera,
@@ -62,13 +66,17 @@ function trackingCamera(
   low: boolean,
   center: boolean,
   unit?: Handling,
+  slot = 0,
 ) {
   if (warehouse?.kind === "preview" || low) {
-    const shot = unit
-      ? centerCamera(target.x, target.z, unit, low)
-      : warehouse?.kind === "preview"
-        ? previewCamera(target.x, target.z, low, center)
-        : floorShot;
+    const shot =
+      warehouse?.free === fulfillmentCells
+        ? fulfillmentCamera(target.x, target.z, starts[slot]?.type === "G", low)
+        : unit
+          ? centerCamera(target.x, target.z, unit, low)
+          : warehouse?.kind === "preview"
+            ? previewCamera(target.x, target.z, low, center)
+            : floorShot;
     target.y = shot.target;
     camera.position.set(shot.dx, shot.dy, shot.dz);
   } else {
@@ -182,7 +190,8 @@ export async function openTrainingScene(
     const updateMarkers = fleetMarkers(canvas, pins, signal, select);
     const webGPU = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
     // Preserve depth precision when fitting a long aisle in a narrow observer view.
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.085, 500);
+    const overviewFov = 34;
+    const camera = new THREE.PerspectiveCamera(overviewFov, 1, 0.085, 500);
     const controls = new OrbitControls(camera, canvas);
     const updateCamera = bindCamera(controls, requestDraw, signal);
     controls.maxPolarAngle = Math.PI * 0.465;
@@ -230,6 +239,7 @@ export async function openTrainingScene(
     let tracked: Handling | undefined;
     let center = false;
     let boxes: THREE.InstancedMesh | undefined;
+    let operators: ReturnType<typeof createOperators> | undefined;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -281,6 +291,7 @@ export async function openTrainingScene(
         low,
         center,
         tracked,
+        previous,
       );
     }
     function fitCamera() {
@@ -293,21 +304,25 @@ export async function openTrainingScene(
         const sideways =
           camera.aspect > 1.25 && bounds.heightCells > bounds.widthCells * 1.5;
         const w = sideways ? bounds.heightCells : bounds.widthCells;
-        const d = sideways ? bounds.widthCells : bounds.heightCells;
+        const fc = free === fulfillmentCells;
+        const d = sideways
+          ? bounds.widthCells
+          : bounds.heightCells + (fc ? 20 : 0);
         const pad = tiles.visible ? 0.55 : 2.1;
-        const distance =
+        const fullDistance =
           Math.max((w + pad) / camera.aspect, (d + pad) * 0.89) /
-            (2 * Math.tan(THREE.MathUtils.degToRad(17))) +
+            (2 * Math.tan(THREE.MathUtils.degToRad(overviewFov / 2))) +
           d * 0.27 +
           0.35;
-        controls.target.set(0, center ? 1.6 : 0, center ? 3 : 0);
+        controls.maxDistance = fc ? Math.max(280, fullDistance * 1.2) : 280;
+        camera.far = fc ? Math.max(500, controls.maxDistance + 150) : 500;
+        camera.updateProjectionMatrix();
+        const slope = sideways ? 0.09 : 0.69;
+        const home = fc ? fulfillmentOverview(overviewFov, slope) : undefined;
+        controls.target.set(0, center ? 1.6 : 0, home?.z ?? (center ? 3 : 0));
         camera.position
-          .set(
-            sideways ? 0.69 : center ? 0.024 : 0.09,
-            1,
-            sideways ? 0.09 : 0.69,
-          )
-          .setLength(distance)
+          .set(sideways ? 0.69 : fc ? 0 : center ? 0.024 : 0.09, 1, slope)
+          .setLength(home?.distance ?? fullDistance)
           .add(controls.target);
       }
       updateCamera();
@@ -482,8 +497,20 @@ export async function openTrainingScene(
         stations.update(frame.conveyors);
       } else if (stations)
         stations.fixed.visible = stations.group.visible = false;
-      if (boxes) boxes.visible = !!frame.cartons?.length;
-      if (frame.cartons?.length) {
+      const fulfillment = isFulfillmentFrame(frame) ? frame : undefined;
+      if (fulfillment) {
+        if (!operators) {
+          operators = createOperators();
+          mobile.add(operators.group);
+        }
+        operators.group.visible = true;
+        operators.update(fulfillment.reaches);
+      } else if (operators) operators.group.visible = false;
+      const parcels =
+        fulfillment?.parcels ??
+        frame.cartons?.map((i) => ({ ...frame.robots[i], height: 0.315 }));
+      if (boxes) boxes.visible = !!parcels?.length;
+      if (parcels?.length) {
         if (!boxes) {
           boxes = new THREE.InstancedMesh(
             cartonGeometry(),
@@ -495,10 +522,9 @@ export async function openTrainingScene(
           mobile.add(boxes);
         }
         boxes.count = 0;
-        for (const i of frame.cartons) {
-          const p = scenePosition(map, frame.robots[i]);
-          // The carton keeps its world orientation on this straight transfer.
-          pose.makeTranslation(p.x, 0.315, p.z);
+        for (const parcel of parcels) {
+          const p = scenePosition(map, parcel);
+          pose.makeTranslation(p.x, parcel.height, p.z);
           boxes.setMatrixAt(boxes.count++, pose);
         }
         boxes.instanceMatrix.needsUpdate = true;
@@ -550,7 +576,7 @@ export async function openTrainingScene(
         controls.target.copy(aim);
         updateCamera();
       }
-      let fov = following && low ? 56 : 34;
+      let fov = following && low ? 56 : overviewFov;
       if (transition !== undefined) {
         const t = THREE.MathUtils.smoothstep(
           performance.now() - transition,
@@ -566,7 +592,12 @@ export async function openTrainingScene(
           requestDraw();
         } else transition = undefined;
       }
-      if (camera.fov !== fov) {
+      // Preserve depth precision at the larger FC-100 overview distance.
+      const near = fulfillment
+        ? Math.min(5, Math.max(0.085, camera.position.y * 0.02))
+        : 0.085;
+      if (camera.fov !== fov || camera.near !== near) {
+        camera.near = near;
         camera.fov = fov;
         camera.updateProjectionMatrix();
       }
@@ -587,7 +618,10 @@ export async function openTrainingScene(
         warehouse.roof.visible = eye.y < 9.9;
         mist.near = following
           ? 13
-          : Math.max(30, camera.position.length() + 12);
+          : Math.max(
+              30,
+              camera.position.length() + (free === fulfillmentCells ? 35 : 12),
+            );
         mist.far = mist.near + 48;
       }
       const p = scenePosition(map, { x: r.goal[0], y: r.goal[1] });
@@ -611,13 +645,15 @@ export async function openTrainingScene(
         slot,
         options.clean,
         profiles[profile].detail,
-        !options.clean && !(follow && tracked),
+        !options.clean && !(follow && (tracked || fulfillment)),
       );
       cargo.update(
         frame,
         map,
         frustum,
-        center && profile !== "high" ? camera.position : undefined,
+        (center || free === fulfillmentCells) && profile !== "high"
+          ? camera.position
+          : undefined,
       );
       updateMarkers(
         frame,
@@ -635,7 +671,7 @@ export async function openTrainingScene(
       prepareOverview(
         !relight &&
           priorWarehouse === warehouse &&
-          (!follow || center) &&
+          (!follow || center || fulfillment !== undefined) &&
           transition === undefined &&
           !tiles.visible &&
           !sun.shadow.needsUpdate &&

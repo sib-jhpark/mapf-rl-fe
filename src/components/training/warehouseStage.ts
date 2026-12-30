@@ -1,3 +1,6 @@
+import { fulfillmentCells } from "../../domain/map/fulfillment.ts";
+import { fulfillmentFixtures } from "./fulfillmentStage.ts";
+import { paintFulfillment } from "./fulfillmentPaint.ts";
 import * as THREE from "three/webgpu";
 import { maxTrainingCells } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
@@ -76,6 +79,7 @@ function floor(
   preview: boolean,
   assets: WarehouseAssets,
   center: boolean,
+  fulfillment: boolean,
 ) {
   const density = Math.min(108, 3072 / Math.max(w, h));
   const ctx = brush(Math.ceil(w * density), Math.ceil(h * density));
@@ -137,7 +141,8 @@ function floor(
   ctx.strokeStyle = "#e2f1ff";
   ctx.lineWidth = 0.065;
   ctx.strokeRect(0.14, 0.14, w - 0.28, h - 0.28);
-  if (center) paintCenter(ctx);
+  if (fulfillment) paintFulfillment(ctx, "slab");
+  else if (center) paintCenter(ctx);
   else if (preview) paintLoops(ctx, h);
   const ambient = ctx.createRadialGradient(0, 0, 0.31, 0, 0, 0.97);
   ambient.addColorStop(0, "#0d1725ee");
@@ -282,7 +287,8 @@ export function createTrainingWarehouse(
   const { widthCells: w, heightCells: h } = map;
   const group = new THREE.Group();
   group.name = "AMR training warehouse";
-  if (w * h > maxTrainingCells)
+  const fulfillment = free === fulfillmentCells;
+  if (!fulfillment && w * h > maxTrainingCells)
     throw new RangeError("Training floor exceeds the warehouse display budget");
   const cells = new Uint8Array(w * h);
   for (const [x, y] of free) {
@@ -290,9 +296,9 @@ export function createTrainingWarehouse(
     cells[Math.floor(p.z + h / 2) * w + Math.floor(p.x + w / 2)] = 1;
   }
   const occupied = (x: number, z: number) =>
-    x >= 0 && x < w && z >= 0 && z < h && !cells[z * w + x];
+    !fulfillment && x >= 0 && x < w && z >= 0 && z < h && !cells[z * w + x];
   const preview = demo && previewGeometry(w, h, occupied);
-  const slab = floor(w, h, occupied, preview, assets, center);
+  const slab = floor(w, h, occupied, preview, assets, center, fulfillment);
   group.add(slab);
   const steel = new Batch(),
     wood = new Batch(),
@@ -300,6 +306,7 @@ export function createTrainingWarehouse(
   const cratePoses: THREE.Matrix4[] = [];
   if (preview) serviceWalk(steel);
   if (center) centerFixtures(group, steel, cartons);
+  if (fulfillment) fulfillmentFixtures(steel, wood, cartons);
   const rng = randomStream();
   const upright = 0x415269,
     rail = 0x457aab,
@@ -489,6 +496,7 @@ export function createTrainingWarehouse(
     rng,
     assets,
     center,
+    fulfillment,
   );
   steel.finish(
     group,
@@ -522,14 +530,15 @@ function hall(
   rng: () => number,
   assets: WarehouseAssets,
   center: boolean,
+  fulfillment: boolean,
 ) {
   const roof = new THREE.Group();
   group.add(roof);
   const shell = new Batch(),
     fixtures = new Batch(),
     logistics = new Batch();
-  const halfW = w / 2 + (center ? 5 : 14),
-    halfD = h / 2 + (center ? 6 : 16);
+  const halfW = w / 2 + (fulfillment ? 1 : center ? 5 : 14),
+    halfD = h / 2 + (fulfillment ? 0 : center ? 6 : 16);
   const iron = 0x415269,
     zinc = 0xa4b3c6,
     beam = 0x416c94,
@@ -539,14 +548,14 @@ function hall(
   concrete.wrapS = concrete.wrapT = THREE.RepeatWrapping;
   concrete.repeat.set(halfW / 3, halfD / 3);
   const slab = new THREE.Mesh(
-    new THREE.PlaneGeometry(halfW * 2, halfD * 2),
+    new THREE.PlaneGeometry(halfW * 2, halfD * 2 + (fulfillment ? 21 : 0)),
     new THREE.MeshStandardMaterial({
       map: concrete,
       roughness: 0.72,
     }),
   );
   slab.rotation.x = -Math.PI / 2;
-  slab.position.y = -0.018;
+  slab.position.y = fulfillment ? -0.08 : -0.018;
   slab.receiveShadow = true;
   group.add(slab);
   shell.box(0xc6d3df, 0, 12.12, 0, halfW * 2, 0.2, halfD * 2);
@@ -644,6 +653,22 @@ function hall(
       );
     }
     shell.box(0xa7b5c4, side * halfW, 6, 0, 0.2, 12, halfD * 2);
+    if (fulfillment) {
+      for (const door of [-44.5, -14.5, 15.5, 45.5]) {
+        shell.box(iron, door, 4.4, side * halfD, 4, 0.28, 0.25);
+        for (const sign of [-1, 1])
+          shell.box(
+            yellow,
+            door + sign * 1.9,
+            2.14,
+            side * halfD,
+            0.19,
+            4.28,
+            0.32,
+          );
+      }
+      continue;
+    }
     const doors = center
       ? lines
           .flatMap(({ door }) => [door + 0.5 - w / 2, w / 2 - 0.5 - door])

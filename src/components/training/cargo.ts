@@ -1,3 +1,7 @@
+import { transferDeck } from "./centerEquipment.ts";
+import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
+import { fulfillmentCells, starts } from "../../domain/map/fulfillment.ts";
+import { maxTrainingRobots } from "../../contracts/adapters/localTraining.ts";
 import * as THREE from "three/webgpu";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -365,10 +369,14 @@ function contactMap(grounded: boolean) {
   return map;
 }
 
-// One rig per load type. Each material uses a single draw for all 24 slots.
+// One rig per load type. Each material uses a single draw across carriers.
 function buildCargo(group: THREE.Group) {
   function batch(name: string, parts: Parts, material: THREE.Material) {
-    const mesh = new THREE.InstancedMesh(mergeGeometries(parts), material, 24);
+    const mesh = new THREE.InstancedMesh(
+      mergeGeometries(parts),
+      material,
+      maxTrainingRobots,
+    );
     for (const part of parts) part.dispose();
     mesh.name = name;
     mesh.count = 0;
@@ -423,6 +431,7 @@ function buildCargo(group: THREE.Group) {
       paint,
     ),
   );
+  const deck = batch("AGV roller deck", [transferDeck()], metal);
   const plate = batch("Lift plate", jack.plate, metal);
   const pistons = batch("Telescoping lift", jack.pistons, metal);
   const shadows = batch(
@@ -445,7 +454,15 @@ function buildCargo(group: THREE.Group) {
       depthWrite: false,
     }),
   );
-  const batches = [...loads.flat(), ...distant, plate, pistons, shadows, cast];
+  const batches = [
+    ...loads.flat(),
+    ...distant,
+    deck,
+    plate,
+    pistons,
+    shadows,
+    cast,
+  ];
   const envelope = new THREE.Sphere(new THREE.Vector3(), 1.65);
   const rise = new Float32Array(plate.instanceMatrix.count);
   const pose = new THREE.Matrix4();
@@ -458,18 +475,24 @@ function buildCargo(group: THREE.Group) {
   ) => {
     rise.fill(0);
     for (const mesh of batches) mesh.count = 0;
-    for (const [kind, x, y, yaw, lift, owner, extension] of frame.cargo!) {
+    for (const [kind, x, y, yaw, lift, owner, extension] of frame.cargo ?? []) {
       const p = scenePosition(map, { x, y });
       if (owner >= 0) rise[owner] = 0.045 * extension + liftTravel * lift;
       envelope.center.set(p.x, 0.55, p.z);
       if (!frustum.intersectsSphere(envelope)) continue;
       pose.makeRotationY(yaw).setPosition(p.x, liftTravel * lift, p.z);
-      if (eye && eye.distanceToSquared(envelope.center) > 16 * 16) {
+      const empty =
+        isFulfillmentFrame(frame) &&
+        (owner < 0 || frame.emptyCarriers.has(owner));
+      if (!empty && eye && eye.distanceToSquared(envelope.center) > 16 * 16) {
         const mesh = distant[kind - 1];
         mesh.setMatrixAt(mesh.count++, pose);
       } else {
-        for (const mesh of loads[kind - 1])
+        const parts = loads[kind - 1];
+        for (const mesh of parts) {
+          if (empty && mesh === parts.at(-1)) continue;
           mesh.setMatrixAt(mesh.count++, pose);
+        }
       }
       pose.setPosition(p.x, 0.007, p.z);
       shadows.setMatrixAt(shadows.count++, pose);
@@ -478,15 +501,19 @@ function buildCargo(group: THREE.Group) {
       cast.setMatrixAt(cast.count++, pose);
     }
     frame.robots.forEach((robot, i) => {
-      // Only the original lift platforms accept these three load types.
-      if (i >= rise.length) return;
+      // Only lift platforms accept these loads. Sorters carry individual cartons.
+      const fc = frame.free === fulfillmentCells;
+      if (!fc && i >= 24) return;
       const { x, z } = scenePosition(map, robot);
       envelope.center.set(x, 0.3, z);
       if (!frustum.intersectsSphere(envelope)) return;
+      pose.makeRotationY(robot.yawRadians ?? labYaw(robot.heading));
+      if (fc && starts[i].type === "G") {
+        deck.setMatrixAt(deck.count++, pose.setPosition(x, 0, z));
+        return;
+      }
       const top = 0.315 + rise[i];
-      pose
-        .makeRotationY(robot.yawRadians ?? labYaw(robot.heading))
-        .setPosition(x, top, z);
+      pose.setPosition(x, top, z);
       plate.setMatrixAt(plate.count++, pose);
       if (rise[i] > 0) {
         length.y = top - 0.018 - 0.294;
@@ -511,7 +538,7 @@ export function createCargo() {
     frustum: THREE.Frustum,
     eye?: THREE.Vector3,
   ) {
-    group.visible = !!frame.cargo?.length;
+    group.visible = frame.free === fulfillmentCells || !!frame.cargo?.length;
     if (!group.visible) return;
     render ??= buildCargo(group);
     render(frame, map, frustum, eye);

@@ -292,7 +292,7 @@ export function centerFixtures(group: THREE.Group, metal: Batch, cases: Batch) {
 
 // Local X follows the rollers. The stacker's fork extends towards -X.
 // A Y rotation mirrors this assembly on the opposite side of the hall.
-function transferDeck() {
+export function transferDeck() {
   const p = new Parts();
   p.box(blue, 0, 0.464, 0, 0.551, 0.329, 0.716);
   p.box(ink, 0, 0.326, 0, 0.579, 0.054, 0.744);

@@ -9,6 +9,7 @@ import {
 import {
   AlertTriangle,
   Camera,
+  Download,
   Boxes,
   Grid,
   Layers,
@@ -35,6 +36,8 @@ import {
   PackageCheck,
   Warehouse,
 } from "lucide-react";
+import { brief } from "./fulfillmentScenarios.ts";
+import { isFulfillment } from "../../domain/map/fulfillment.ts";
 import { isCenterFrame } from "./centerDemo.ts";
 import type { Quality } from "./quality.ts";
 import type {
@@ -66,6 +69,25 @@ const chapters = [
   { id: 1, Icon: ShoppingCart, ko: "대차", en: "Cart" },
   { id: 2, Icon: Rows3, ko: "이동식 랙", en: "Rack" },
   { id: 3, Icon: Boxes, ko: "팔레트", en: "Pallet" },
+];
+function saveFulfillment() {
+  const file = new Blob([JSON.stringify(brief)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = "FC-100-grid-v4.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+const fcChapters = [
+  { id: 10, Icon: Package, ko: "R10 박스 인계", en: "R10 handoff" },
+  { id: 11, Icon: Package, ko: "R11 박스 인계", en: "R11 handoff" },
+  { id: 6, Icon: BatteryCharging, ko: "AGV 충전", en: "AGV charge" },
+  { id: 7, Icon: Truck, ko: "AGV 출하", en: "AGV dispatch" },
+  { id: 2, Icon: Rows3, ko: "이동랙 반입", en: "Rack delivery" },
+  { id: 3, Icon: Boxes, ko: "팔레트 반입", en: "Pallet delivery" },
+  { id: 9, Icon: Forklift, ko: "운반구 회수", en: "Carrier return" },
+  { id: 4, Icon: Warehouse, ko: "입고장", en: "Receiving" },
 ];
 type HudProps = {
   ko: boolean;
@@ -180,6 +202,8 @@ export function ObserverHud(props: HudProps) {
   const carrying = rows.filter((r) => r.phase === "carry").length;
   const charging = rows.filter((r) => r.phase === "charge");
   const center = frame && isCenterFrame(frame);
+  const fc = !!frame && isFulfillment(frame);
+  const fleetName = fc ? (ko ? "로봇" : "Robots") : "AMR";
   const handling = rows.filter((r) =>
     ["lift", "engage", "pick", "place"].includes(r.phase),
   ).length;
@@ -407,12 +431,20 @@ export function ObserverHud(props: HudProps) {
             {props.surface}
             {!clean && frame && (
               <div className="control-readouts">
-                {center && mode === "control" && <ModelLegend ko={ko} />}
+                {(center || fc) && mode === "control" && (
+                  <ModelLegend ko={ko} fc={fc} />
+                )}
                 <div className="control-indicator">
                   {props.transport.fps > 0 &&
                     !props.transport.stopped &&
                     clip && <b>{props.transport.fps} FPS</b>}
-                  <span className="control-count">{count} AMR</span>
+                  <span className="control-count">
+                    {fc
+                      ? ko
+                        ? count + "대"
+                        : count + " robots"
+                      : count + " AMR"}
+                  </span>
                   {mode === "3D" ? (
                     <button
                       title={lowTitle + " (C)"}
@@ -432,7 +464,8 @@ export function ObserverHud(props: HudProps) {
                         setRail(true);
                       }}
                     >
-                      AMR {number(slot + 1)} · {ko ? "상세" : "Details"}
+                      {row?.vehicle?.id ?? "AMR " + number(slot + 1)} ·{" "}
+                      {ko ? "상세" : "Details"}
                     </button>
                   )}
                 </div>
@@ -442,7 +475,7 @@ export function ObserverHud(props: HudProps) {
               <div className="oh-overlay">
                 <div className="oh-summary">
                   <span>
-                    <Truck size={16} /> AMR <b>{count}</b>
+                    <Truck size={16} /> {fleetName} <b>{count}</b>
                   </span>
                   {demo ? (
                     <>
@@ -454,7 +487,7 @@ export function ObserverHud(props: HudProps) {
                         <MoveDown size={16} />
                         {ko ? "하역" : "Handling"} <b>{handling}</b>
                       </span>
-                      {center && (
+                      {(center || fc) && (
                         <span className="oh-charge">
                           <BatteryCharging size={16} />
                           {ko ? "충전" : "Charging"} <b>{charging.length}</b>
@@ -623,9 +656,9 @@ export function ObserverHud(props: HudProps) {
                       <>
                         <b>{ko ? "시연 장면 이동" : "Demo chapters"}</b>
                         <div className="oh-chapters">
-                          {chapters.map(
+                          {(fc ? fcChapters : chapters).map(
                             ({ id, Icon, ko: korean, en }) =>
-                              (center || id <= 4) && (
+                              (fc || center || id <= 4) && (
                                 <button
                                   key={id}
                                   onClick={() => {
@@ -641,10 +674,25 @@ export function ObserverHud(props: HudProps) {
                         </div>
                       </>
                     )}
+                    {fc && (
+                      <>
+                        <button type="button" onClick={saveFulfillment}>
+                          <Download size={16} />
+                          {ko
+                            ? "맵 및 시나리오 JSON 저장"
+                            : "Save map and scenarios (JSON)"}
+                        </button>
+                        <span>
+                          {ko
+                            ? "FC-100 · R10·R11 작업자 각 2명 · AGV 충전기 6개"
+                            : "FC-100 · 2 operators each at R10 and R11 · 6 AGV chargers"}
+                        </span>
+                      </>
+                    )}
                     {robot && (
                       <span>
-                        AMR {number(slot + 1)} · {robot.x.toFixed(2)},{" "}
-                        {robot.y.toFixed(2)} m ·{" "}
+                        {row?.vehicle?.id ?? "AMR " + number(slot + 1)} ·{" "}
+                        {robot.x.toFixed(2)}, {robot.y.toFixed(2)} m ·{" "}
                         {["N", "E", "S", "W"][robot.heading]}
                       </span>
                     )}

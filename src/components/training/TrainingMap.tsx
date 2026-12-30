@@ -1,3 +1,5 @@
+import { fulfillmentPreview } from "./fulfillmentDemo.ts";
+import { isFulfillment, starts } from "../../domain/map/fulfillment.ts";
 import { drawPlanSample } from "./centerPaint.ts";
 import { MapGuide } from "../map/MapGuide.tsx";
 import type { MapNodeType } from "../../domain/map/types.ts";
@@ -42,7 +44,7 @@ import {
 
 import { ObserverHud } from "./ObserverHud.tsx";
 
-type Source = "preview" | "live" | "replay";
+type Source = "fulfillment" | "preview" | "live" | "replay";
 export type View = "2D" | "control" | "3D";
 type Props = {
   progress?: TrainingProgress | null;
@@ -76,7 +78,7 @@ export function TrainingMap({
 }: Props) {
   const { language, theme } = useAppConfig();
   const ko = language === "ko";
-  const [source, setSource] = useState<Source>(active ? "live" : "preview");
+  const [source, setSource] = useState<Source>(active ? "live" : "fulfillment");
   const [loadedRun, setLoadedRun] = useState(runId);
   const [generation, setGeneration] = useState(0);
   const [clip, setClip] = useState<Trajectory>();
@@ -150,19 +152,26 @@ export function TrainingMap({
   useLayoutEffect(() => {
     if (loadedRun === runId) return;
     setLoadedRun(runId);
-    if (active || source !== "preview") load(active ? "live" : "preview");
+    if (active || (source !== "preview" && source !== "fulfillment"))
+      load(active ? "live" : "fulfillment");
   }, [loadedRun, runId, active, source]);
   const replayRun = source === "replay" ? loadedRun : undefined;
   useEffect(() => {
     if (source === "live") return;
     const c = new AbortController();
     const request =
-      source === "preview"
-        ? preview(c.signal)
-        : defaultApiClient.trainingReplay(replayRun!, generation, c.signal);
+      source === "fulfillment"
+        ? Promise.resolve().then(() =>
+            c.signal.aborted ? undefined : fulfillmentPreview(),
+          )
+        : source === "preview"
+          ? preview(c.signal)
+          : defaultApiClient.trainingReplay(replayRun!, generation, c.signal);
     request
       .then((value) => {
-        if (c.signal.aborted) return;
+        if (c.signal.aborted || !value) return;
+        if (source === "fulfillment")
+          setSelected(starts.findIndex((r) => r.id === "G021"));
         if (source === "preview") setSelected(centerZones[0].roller);
         setClip(value);
         setSample(poseAt(value, 0));
@@ -519,9 +528,9 @@ export function TrainingMap({
   }
   const stopped = playing ? paused : !!frozen;
   const headings = ko
-    ? [`물류센터 시연 · ${centerCount}대`, "실시간", "DEV 재생"]
-    : [`${centerCount} AMR demo`, "Live", "DEV replay"];
-  const demo = source === "preview";
+    ? ["FC-100 시연", `시연 · ${centerCount}대`, "실시간", "DEV 재생"]
+    : ["FC-100 demo", `Demo · ${centerCount}`, "Live", "DEV replay"];
+  const demo = source === "preview" || source === "fulfillment";
   const sourceName = demo
     ? ko
       ? "시연 · 학습 제외"
@@ -650,7 +659,7 @@ export function TrainingMap({
               aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
             />
             {current &&
-              isCenterFrame(current) &&
+              (isCenterFrame(current) || isFulfillment(current)) &&
               !spatial &&
               backend === "2D" &&
               !clean && (
@@ -720,20 +729,29 @@ export function TrainingMap({
       setQuality={setQuality}
       sources={
         <div className="oh-sources">
-          {(["preview", "live", "replay"] as const).map((s, i) => (
-            <button
-              type="button"
-              key={s}
-              disabled={s === "replay" && replayGeneration == null}
-              aria-pressed={source === s}
-              onClick={() => {
-                if (s !== source)
-                  load(s, s === "replay" ? replayGeneration! : 0);
-              }}
-            >
-              {headings[i]}
-            </button>
-          ))}
+          {(["fulfillment", "preview", "live", "replay"] as const).map(
+            (s, i) => (
+              <button
+                type="button"
+                key={s}
+                title={
+                  s === "fulfillment"
+                    ? ko
+                      ? "풀필먼트센터 100대 · R10·R11 작업자 4명 · 시연 전용"
+                      : "Fulfillment center · 100 robots · 4 operators · Demo only"
+                    : undefined
+                }
+                disabled={s === "replay" && replayGeneration == null}
+                aria-pressed={source === s}
+                onClick={() => {
+                  if (s !== source)
+                    load(s, s === "replay" ? replayGeneration! : 0);
+                }}
+              >
+                {headings[i]}
+              </button>
+            ),
+          )}
           {source === "replay" && (
             <select
               className="oh-generation"

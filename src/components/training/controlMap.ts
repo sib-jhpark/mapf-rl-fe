@@ -204,7 +204,7 @@ export function controlRobot(
   detailed: boolean,
 ) {
   const unit = row.equipment;
-  const model = unit?.model ?? "lift";
+  const model = row.vehicle?.type ?? unit?.model ?? "lift";
   const direction = unit?.travelYaw ?? row.yaw;
   if (!detailed) {
     const compact = scale < 9;
@@ -271,10 +271,10 @@ export function controlRobot(
       else ctx.fillRect(-0.24, -0.16, 0.42, 0.32);
     }
     ctx.restore();
-  } else if (unit?.model === "roller") {
+  } else if (unit?.model === "roller" || model === "G") {
     for (const col of [-0.48, 0, 0.48])
       ctx.fillRect(size * (col - 0.09), -size * 0.56, size * 0.18, size * 1.12);
-  } else if (unit) {
+  } else if (unit || model === "P") {
     ctx.fillRect(-size * 0.61, -size * 0.6, size * 0.24, size * 1.2);
     for (const side of [-1, 1])
       ctx.fillRect(
@@ -283,7 +283,7 @@ export function controlRobot(
         size * 1.04,
         size * 0.22,
       );
-    if (unit.reach) {
+    if (unit?.reach) {
       const zone = centerZones[unit.zone];
       ctx.fillStyle = dark ? "#ffbe54" : "#a84c04";
       for (const edge of [-1, 1])

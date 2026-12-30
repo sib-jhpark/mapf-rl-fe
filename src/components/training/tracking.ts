@@ -1,3 +1,8 @@
+import {
+  fulfillmentCells,
+  groups,
+  blocks,
+} from "../../domain/map/fulfillment.ts";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
@@ -60,6 +65,28 @@ export function rackCamera(
 ) {
   const { widthCells: w, heightCells: h } = map;
   const racks = new Float64Array(w * h).fill(rackHeight);
+  const fc = free === fulfillmentCells;
+  if (fc) {
+    // Only the fixed pallet bays have a high mast. The low dock belts must
+    // not force a near-vertical camera when following a sorter up to them.
+    for (const b of blocks) {
+      const rack = groups.find((g) => g.zone === b.kind);
+      const height =
+        rack?.type === "P"
+          ? highBayHeight
+          : rack
+            ? 1.48
+            : b.kind === "column"
+              ? 3.2
+              : b.kind === "shipping" || b.kind === "receiving"
+                ? 1.25
+                : 1.85;
+      for (let j = b.y; j < b.y + b.h; j++) {
+        const start = (h - 1 - j) * w + b.x;
+        racks.fill(height, start, start + b.w);
+      }
+    }
+  }
   if (center) {
     for (let i = 0; i < racks.length; i++) {
       const type = equipmentAt(i % w, h - 1 - Math.floor(i / w));
@@ -109,13 +136,31 @@ export function rackCamera(
           0,
         );
         const needed =
-          (height + 0.12 - (center ? target : 0)) / Math.max(0.05, enter);
+          (height + 0.12 - (center || fc ? target : 0)) / Math.max(0.05, enter);
         rise = Math.max(rise, dy + weight * (needed - dy));
       }
     }
     if (rise === dy) return shot;
     const scale = distance / Math.hypot(dx, rise, dz);
     return { dx: dx * scale, dy: rise * scale, dz: dz * scale, target };
+  };
+}
+
+export function fulfillmentCamera(
+  x: number,
+  z: number,
+  sorter: boolean,
+  low: boolean,
+) {
+  // Follow each fleet from its own aisle, swinging behind it at the dock.
+  const turn = sorter ? smoothstep(-z, 25, 31) : smoothstep(z, 31, 37);
+  return {
+    dx:
+      (1 - 2 * smoothstep(x, 40, 55)) *
+      ((low ? 1.06 : 1.65) + 1.7 * Math.sin(Math.PI * turn)),
+    dy: low ? 1.74 : 5.3,
+    dz: (sorter ? -1 : 1) * (1 - 2 * turn) * (low ? 2.7 : 3.4),
+    target: sorter ? 0.89 : 0.76,
   };
 }
 
