@@ -1,0 +1,50 @@
+MAPF-RL training AMR · MiR250 visualization
+==========================================
+
+The chassis uses the MiR250 visual mesh from DFKI-NI/mir_robot, a community
+ROS description. It is a visualization, with approximate sensor and wheel
+details. Use the simulator's own physics and safety model for motion checks.
+
+Source, revision 0f32785392019e19dc8919e573f63ab3c85b5c0c
+https://github.com/DFKI-NI/mir_robot/blob/0f32785392019e19dc8919e573f63ab3c85b5c0c/mir_description/meshes/visual/mir_250_base.stl
+https://github.com/DFKI-NI/mir_robot/blob/0f32785392019e19dc8919e573f63ab3c85b5c0c/mir_description/urdf/include/mir_v1.urdf.xacro
+https://github.com/DFKI-NI/mir_robot/blob/0f32785392019e19dc8919e573f63ab3c85b5c0c/LICENSE
+https://mobile-industrial-robots.com/products/robots/mir250/specifications
+
+Adapted for MAPF-RL by simplifying and repairing the shell, adding wheels,
+corner visors, scanner details, grip strips, a dark inset deck, fasteners,
+directional markings and LED strips, baking vertex occlusion and converting
+to five indexed metallic-roughness meshes. 14,836 triangles. No textures.
+0.800 m long × 0.580 m wide × 0.300 m tall. Ground-centred, +X forward, +Y up.
+The offline conversion script is scripts/training-model/prepare.py in the FE
+repository. Distribute this notice with training-amr.glb.
+
+Upstream BSD-3-Clause notice
+
+Copyright (c) 2018-2026, Martin Günther (DFKI GmbH) and contributors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+
+   * Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in the
+     documentation and/or other materials provided with the distribution.
+
+   * Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived from
+     this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

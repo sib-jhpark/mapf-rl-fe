@@ -3,6 +3,7 @@ import { useOperations } from "../../app/providers/OperationsContext.tsx";
 
 export function NodeMoveConfirmation({ nodeId }: { nodeId: number }) {
   const {
+    robotPlacementActive,
     nodeConfirmation,
     confirmNodeCommand,
     dismissNodeConfirmation,
@@ -16,7 +17,7 @@ export function NodeMoveConfirmation({ nodeId }: { nodeId: number }) {
   useEffect(() => {
     if (active) noButton.current?.focus();
   }, [active, nodeConfirmation?.robotId, nodeId]);
-  if (!active || !nodeConfirmation) return null;
+  if (robotPlacementActive || !active || !nodeConfirmation) return null;
   const busy =
     nodeCommand?.state === "submitting" ||
     pendingMutations.some(
@@ -34,7 +35,7 @@ export function NodeMoveConfirmation({ nodeId }: { nodeId: number }) {
       : station?.type === "place"
         ? "도착 후 하역"
         : station?.type === "charger"
-          ? "도착 후 100% 충전"
+          ? `도착 후 ${snapshot?.batteryPolicy?.chargeTargetPercent ?? 80}% 충전`
           : "";
   const error =
     nodeCommand?.nodeId === nodeId &&
