@@ -1,5 +1,6 @@
 import {
   maxTrainingCells,
+  maxExperimentSide,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
 export type Grid = { name: string; rows: string[] };
@@ -40,15 +41,16 @@ export function checkGrid(grid: Grid) {
     grid.name.length > 80 ||
     !Array.isArray(grid.rows) ||
     !grid.rows.length ||
-    grid.rows.length > 256 ||
+    grid.rows.length > maxExperimentSide ||
     grid.rows.some(
       (r) =>
         typeof r !== "string" ||
         r.length !== grid.rows[0].length ||
-        !/^([.#RW^>v<]){1,256}$/.test(r),
+        r.length > maxExperimentSide ||
+        !/^[.#RW^>v<]+$/.test(r),
     )
   )
-    throw Error("Invalid grid (1–256)");
+    throw Error(`Invalid grid (1–${maxExperimentSide})`);
   return { name: grid.name, rows: grid.rows };
 }
 export function importMap(file: string, text: string): Grid {
@@ -78,8 +80,8 @@ export function importMap(file: string, text: string): Grid {
     !Number.isInteger(h) ||
     w < 1 ||
     h < 1 ||
-    w > 256 ||
-    h > 256 ||
+    w > maxExperimentSide ||
+    h > maxExperimentSide ||
     !Array.isArray(cells) ||
     cells.length !== w * h ||
     cells.some((c: unknown) => c !== 0 && c !== 1)

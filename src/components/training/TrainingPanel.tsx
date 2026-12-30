@@ -3,7 +3,9 @@ import { Square } from "lucide-react";
 import {
   TrainingHeading,
   TrainingCommand,
-  TrainingInput,
+  TrainingFields,
+  TrainingHint,
+  TrainingMeter,
 } from "./TrainingControls.tsx";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { isTrainingActive } from "../../contracts/adapters/localTraining.ts";
@@ -11,6 +13,7 @@ import { generateUuidV4 } from "../../utils/ids/ids.ts";
 import { OfflineBaselines } from "./OfflineBaselines.tsx";
 import { TrainingResults } from "./TrainingResults.tsx";
 import { TrainingMap } from "./TrainingMap.tsx";
+import { trainingDefaults } from "./experimentRun.ts";
 import { useTraining } from "./useTraining.ts";
 
 const muted = "text-[#636369] dark:text-[#A1A1A6]";
@@ -24,8 +27,8 @@ export const TrainingPanel = memo(function TrainingPanel({
   const ko = useAppConfig().language === "ko";
   const { snapshot, readError, writeError, stale, pending, submit, motion } =
     useTraining();
-  const [robots, setRobots] = useState("20");
-  const [attempts, setAttempts] = useState("6");
+  const [settings, setSettings] = useState(trainingDefaults);
+  const { robots, maxGenerations: attempts } = settings;
   const run = snapshot?.run;
   const p = run?.progress;
   const active = isTrainingActive(run);
@@ -213,7 +216,7 @@ export const TrainingPanel = memo(function TrainingPanel({
                   )}
                 </div>
                 {active && p.fit && (
-                  <label className={muted}>
+                  <TrainingMeter value={p.fit.depth} total={p.fit.horizon}>
                     {p.fit.table === "primary"
                       ? ko
                         ? "기본 정책표"
@@ -221,27 +224,19 @@ export const TrainingPanel = memo(function TrainingPanel({
                       : ko
                         ? "보조 정책표"
                         : "Secondary table"}{" "}
-                    · {p.fit.depth} / {p.fit.horizon}
-                    <progress
-                      max={p.fit.horizon}
-                      value={p.fit.depth}
-                      className="block w-full mt-1.5 h-1.5 rounded-full overflow-hidden accent-blue-500"
-                    />
-                  </label>
+                    ·
+                  </TrainingMeter>
                 )}
                 {active && p.caseTotal > 0 && (
-                  <div>
-                    <label className={muted}>
-                      {ko ? "장면" : "Case"} {p.caseIndex} /{" "}
-                      {p.stage === "COLLECT" ? (ko ? "최대 " : "up to ") : ""}
-                      {p.caseTotal}
-                      <progress
-                        max={p.caseTotal}
-                        value={p.caseIndex}
-                        className="block w-full mt-1.5 h-1.5 rounded-full overflow-hidden accent-blue-500"
-                      />
-                    </label>
-                  </div>
+                  <TrainingMeter
+                    value={p.caseIndex}
+                    total={p.caseTotal}
+                    upperBound={
+                      p.stage === "COLLECT" ? (ko ? "최대 " : "up to ") : ""
+                    }
+                  >
+                    {ko ? "장면" : "Case"}
+                  </TrainingMeter>
                 )}
                 {stale && active && p.frame && (
                   <p className={warning}>
@@ -268,38 +263,18 @@ export const TrainingPanel = memo(function TrainingPanel({
             )
               void submit({
                 requestId: generateUuidV4(),
-                robots: Number(robots),
-                maxGenerations: Number(attempts),
+                robots,
+                maxGenerations: attempts,
               });
           }}
         >
-          <div className="grid grid-cols-2 gap-3">
-            <label>
-              {ko ? "연속 주문 평가 대수" : "Evaluation robots"}
-              <TrainingInput
-                disabled={active || pending}
-                min={2}
-                max={100}
-                value={active ? run?.robots : robots}
-                onChange={(e) => setRobots(e.target.value)}
-              />
-            </label>
-            <label>
-              {ko ? "최대 학습 시도" : "Max attempts"}
-              <TrainingInput
-                disabled={active || pending}
-                min={1}
-                max={100}
-                value={active ? run?.maxGenerations : attempts}
-                onChange={(e) => setAttempts(e.target.value)}
-              />
-            </label>
-          </div>
-          <p className={`leading-relaxed ${muted}`}>
-            {ko
-              ? "소형 평가와 경험 수집 대수는 장면별로 다릅니다. 패널을 닫아도 학습은 계속됩니다."
-              : "Training and small evaluations vary in fleet size. Closing the panel leaves the run active."}
-          </p>
+          <TrainingFields
+            ko={ko}
+            values={active && run ? run : settings}
+            disabled={active || pending}
+            change={(patch) => setSettings({ ...settings, ...patch })}
+          />
+          <TrainingHint ko={ko} />
           <TrainingCommand
             active={active}
             disabled={

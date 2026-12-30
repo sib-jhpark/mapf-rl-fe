@@ -11,6 +11,8 @@ const states = [
 const stages = ["BASELINE", "COLLECT", "FIT", "EVALUATE", "DECIDE"] as const;
 export const maxTrainingRobots = 100;
 export const maxTrainingCells = 4096;
+export const maxExperimentSide = 256;
+export const maxExperimentCells = maxExperimentSide ** 2;
 export type TrainingCommand =
   | { requestId: string; robots: number; maxGenerations: number }
   | { requestId: string; runId: string };
@@ -341,7 +343,11 @@ export function adaptTrajectory(
     c.tickMs !== 100 ||
     !validCount(c.periodTicks, 1, 3000) ||
     !Array.isArray(c.free) ||
-    !validCount(c.free.length, 1, experiment ? 65536 : maxTrainingCells) ||
+    !validCount(
+      c.free.length,
+      1,
+      experiment ? maxExperimentCells : maxTrainingCells,
+    ) ||
     !c.free.every(point) ||
     !Array.isArray(c.frames) ||
     c.frames.length !== c.periodTicks + (preview ? 0 : 1) ||
@@ -367,7 +373,7 @@ export function adaptTrajectory(
   return c;
 }
 
-export function isTrainingActive(run?: TrainingRun | null) {
+export function isTrainingActive(run?: { status: string } | null) {
   return (
     run?.status === "RUNNING" ||
     run?.status === "QUEUED" ||

@@ -1,3 +1,5 @@
+import { maxExperimentSide } from "../../contracts/adapters/localTraining.ts";
+import type { Run } from "./experimentRun.ts";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { drawMapNode } from "../map/drawMapNode.ts";
 import { defaultApiClient } from "../../services/api/client.ts";
@@ -82,10 +84,7 @@ export function ExperimentEditor({
   ko: boolean;
   choose: (m: Saved) => void;
   close: () => void;
-  history: {
-    config: { mapId: string; revision: number };
-    latestCapa?: number;
-  }[];
+  history: Run[];
 }) {
   const t = (k: string, e: string) => (ko ? k : e);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -378,7 +377,7 @@ export function ExperimentEditor({
               aria-label="Width"
               type="number"
               min={1}
-              max={256}
+              max={maxExperimentSide}
               value={width}
               onChange={(e) => w(+e.target.value)}
             />
@@ -387,14 +386,15 @@ export function ExperimentEditor({
               aria-label="Height"
               type="number"
               min={1}
-              max={256}
+              max={maxExperimentSide}
               value={height}
               onChange={(e) => h(+e.target.value)}
             />
             <button
               disabled={
                 ![width, height].every(
-                  (x) => Number.isInteger(x) && x >= 1 && x <= 256,
+                  (x) =>
+                    Number.isInteger(x) && x >= 1 && x <= maxExperimentSide,
                 )
               }
               onClick={() =>

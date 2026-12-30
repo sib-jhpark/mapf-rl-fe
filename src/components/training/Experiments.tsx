@@ -4,7 +4,9 @@ import { defaultApiClient as api } from "../../services/api/client.ts";
 import { generateUuidV4 as uuid } from "../../utils/ids/ids.ts";
 import {
   adaptTrajectory,
+  isTrainingActive,
   validFrame,
+  maxExperimentCells,
   type TrainingFrame,
   type Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
@@ -12,18 +14,29 @@ import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { TrainingMap } from "./TrainingMap.tsx";
 import {
   TrainingHeading,
-  TrainingInput,
+  TrainingHint,
+  TrainingMeter,
   TrainingCommand,
 } from "./TrainingControls.tsx";
 import { TrainingResults } from "./TrainingResults.tsx";
 import { TrainingPanel } from "./TrainingPanel.tsx";
 import { ExperimentEditor } from "./ExperimentEditor.tsx";
+import { ExperimentResults } from "./ExperimentResults.tsx";
+import { ExperimentFields } from "./ExperimentFields.tsx";
 import {
-  ExperimentResults,
+  baselineIds,
+  defaultSettings,
   experimentStatus,
   methods,
+  num,
+  ticksPerSecond,
+  inRange,
+  limits,
+  runConfig,
+  settingsFrom,
+  workloadFrom,
   type Run,
-} from "./ExperimentResults.tsx";
+} from "./experimentRun.ts";
 import {
   experimentViews,
   floor,
@@ -39,8 +52,6 @@ interface Active {
   busy: boolean;
   run?: Run;
 }
-const all = Object.keys(methods).filter((m) => m !== "r5");
-const num = (n: number) => (Number.isFinite(n) ? n.toFixed(1) : "—");
 export function Experiments() {
   const ko = useAppConfig().language === "ko",
     t = (k: string, e: string) => (ko ? k : e);
@@ -55,14 +66,13 @@ export function Experiments() {
     if (open) dialog.current?.showModal();
     else dialog.current?.close();
   }, [open]);
-  const [tab, show] = useState(0),
-    [robots, setRobots] = useState(20),
-    [gens, setGens] = useState(6),
-    [seed, setSeed] = useState(6601),
-    [seconds, duration] = useState(300);
-  const [auto, automatic] = useState(false),
-    [fast, turbo] = useState(false),
-    [checked, check] = useState(all),
+  const [tab, show] = useState(0);
+  const [settings, setSettings] = useState(defaultSettings);
+  const { robots, maxGenerations: gens, seed, seconds } = settings;
+  const canPreview =
+    inRange(robots, limits.robots) && inRange(seed, limits.seed);
+  const validTime = inRange(seconds, limits.seconds);
+  const [checked, check] = useState(baselineIds),
     [policy, pick] = useState("");
   const [runId, inspect] = useState(""),
     [detail, see] = useState<Run>(),
@@ -73,9 +83,7 @@ export function Experiments() {
     [pending, wait] = useState(false);
   const [filter, search] = useState(""),
     [revision, reload] = useState(0);
-  const started = useRef(false),
-    last = useRef(""),
-    busy = !!active?.busy,
+  const busy = !!active?.busy,
     run = active?.run;
   const current = maps.find((m) => keyOf(m) === key);
   const free = useMemo(() => (current ? floor(current) : []), [current]);
@@ -89,7 +97,6 @@ export function Experiments() {
   const progress = selected?.progress;
   const playback = useRef<AbortController>();
   useEffect(() => {
-    playback.current?.abort();
     return () => playback.current?.abort();
   }, [runId, key, busy]);
   const blocked = pending || busy || !active?.available || !!connection;
@@ -124,6 +131,7 @@ export function Experiments() {
   useEffect(() => {
     const c = new AbortController();
     let timer: number;
+    let previous: Run | undefined;
     async function poll() {
       let interval = 2000;
       try {
@@ -134,29 +142,16 @@ export function Experiments() {
         );
         if (c.signal.aborted) return;
         if (a.busy && a.run) interval = document.hidden ? 2000 : 300;
-        const id = a.run?.runId;
-        if (
-          a.busy &&
-          a.run &&
-          (!started.current || last.current.split(":")[0] !== id)
-        ) {
-          const cfg = a.run.config;
-          select(keyOf(cfg));
+        const changed = previous?.runId !== a.run?.runId;
+        if (a.busy && a.run && changed) {
+          select(keyOf(a.run.config));
           inspect(a.run.runId);
           replay(undefined);
-          setRobots(cfg.robots);
-          setSeed(cfg.seed);
-          duration(cfg.ticks / 10);
-          setGens(cfg.maxGenerations);
-          turbo(cfg.fast);
-          if (cfg.mode === "train") automatic(cfg.methods.length > 0);
-          show(cfg.mode === "train" ? 0 : 1);
+          setSettings(settingsFrom(a.run.config));
+          show(a.run.config.mode === "train" ? 0 : 1);
         }
-        started.current = true;
-        if (last.current !== String(id) + ":" + a.run?.status) {
-          last.current = String(id) + ":" + a.run?.status;
-          reload((i) => i + 1);
-        }
+        if (changed || previous?.status !== a.run?.status) reload((i) => i + 1);
+        previous = a.run;
         setActive(a);
         offline("");
       } catch (e) {
@@ -183,8 +178,7 @@ export function Experiments() {
         );
         if (c.signal.aborted) return;
         see(data.run);
-        if (["RUNNING", "QUEUED", "STOPPING"].includes(data.run.status))
-          timer = window.setTimeout(read, 1500);
+        if (isTrainingActive(data.run)) timer = window.setTimeout(read, 1500);
         else reload((i) => i + 1);
       } catch (e) {
         if (!c.signal.aborted) {
@@ -201,17 +195,7 @@ export function Experiments() {
   }, [runId]);
   useEffect(() => {
     places(undefined);
-    if (
-      !current ||
-      busy ||
-      !Number.isInteger(robots) ||
-      robots < 2 ||
-      robots > 100 ||
-      !Number.isInteger(seed) ||
-      seed < 0 ||
-      seed > 2147483647
-    )
-      return;
+    if (!current || busy || !canPreview) return;
     const c = new AbortController();
     const timer = window.setTimeout(
       () =>
@@ -242,27 +226,20 @@ export function Experiments() {
       c.abort();
       clearTimeout(timer);
     };
-  }, [current, robots, seed, busy]);
+  }, [current, robots, seed, busy, canPreview]);
   const frame = useMemo(() => {
     if (!current) return null;
     if (progress?.frame && busy) {
       const f = { ...progress.frame, free };
-      return validFrame(f, 65536) ? f : null;
+      return validFrame(f, maxExperimentCells) ? f : null;
     }
-    if (
-      !preview ||
-      busy ||
-      !Number.isInteger(seconds) ||
-      seconds < 1 ||
-      seconds > 300
-    )
-      return null;
+    if (!preview || busy || !validTime) return null;
     const f: TrainingFrame = {
       scene: current.name,
       kind: "continuous",
       free,
       tick: 0,
-      limit: seconds * 10,
+      limit: seconds * ticksPerSecond,
       robots: preview.starts.map(([x, y], i) => ({
         x,
         y,
@@ -272,58 +249,35 @@ export function Experiments() {
         jobs: 0,
       })),
     };
-    return validFrame(f, 65536) ? f : null;
-  }, [busy, current, free, preview, progress, seconds]);
+    return validFrame(f, maxExperimentCells) ? f : null;
+  }, [busy, current, free, preview, progress, seconds, validTime]);
   async function launch(mode: "train" | "compare", list: string[]) {
     if (!current || !preview || (mode === "train" ? trainDisabled : disabled))
       return;
-    const [policyRun, generation] = policy.split("/");
-    const selectedMethods = mode === "train" ? (auto ? all : []) : list;
-    if (
-      !window.confirm(
-        current.name +
-          " v" +
-          current.revision +
-          " · " +
-          robots +
-          " AMR · " +
-          seconds +
-          " s · seed " +
-          seed +
-          "\n" +
-          (mode === "train"
-            ? "MBRL × " + gens + "\n"
-            : policyRun
-              ? "MBRL G" + generation + "\n"
-              : "") +
-          selectedMethods.map((m) => methods[m]).join(", ") +
-          "\n" +
-          t("자동 보충 · 시작 ", "Auto starts ") +
-          preview.addedStarts +
-          t(" · 작업 ", " · jobs ") +
-          preview.addedGoals +
-          "\n" +
-          t("실행할까요?", "Start?"),
-      )
-    )
-      return;
+    const config = runConfig(current, settings, mode, list, policy);
+    const prompt = [
+      `${current.name} v${current.revision} · ${robots} AMR · ${seconds} s · seed ${seed}`,
+      mode === "train"
+        ? `MBRL × ${gens}`
+        : config.generation
+          ? `MBRL G${config.generation}`
+          : "",
+      config.methods.map((m) => methods[m]).join(", "),
+      t("자동 보충 · 시작 ", "Auto starts ") +
+        preview.addedStarts +
+        t(" · 작업 ", " · jobs ") +
+        preview.addedGoals,
+      t("실행할까요?", "Start?"),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (!window.confirm(prompt)) return;
     wait(true);
     fail("");
     try {
       const data = await api.experiment<{ run: Run }>("runs", {
         requestId: uuid(),
-        mapId: current.mapId,
-        revision: current.revision,
-        mode,
-        robots,
-        maxGenerations: mode === "compare" && trainDisabled ? 1 : gens,
-        seed,
-        ticks: seconds * 10,
-        fast,
-        methods: selectedMethods,
-        ...(mode === "compare" && policyRun
-          ? { policyRun, generation: +generation }
-          : {}),
+        ...config,
       });
       setActive({ available: true, busy: true, run: data.run });
       expand(false);
@@ -377,10 +331,11 @@ export function Experiments() {
   const name = current
     ? current.name + " · v" + current.revision
     : t("기존 시연 / 공통 학습", "Demo / Research");
+  const modeTitle = modeLabel(progress?.stage);
   const viewportStatus = clip
     ? clip.scene.split(" · ")[0] + " " + t("재생", "Replay")
     : busy
-      ? modeLabel(progress?.stage)
+      ? modeTitle
       : t("첫 주문 미리보기", "Order preview");
   function modeLabel(code?: string) {
     if (!code) return t("준비", "Preparing");
@@ -395,29 +350,20 @@ export function Experiments() {
     };
     return ko ? (labels[code] ?? code) : code;
   }
-  const buttons = (
-    <>
-      {busy && run && (
-        <button
-          className="oh-stop"
-          disabled={run.status === "STOPPING"}
-          onClick={stop}
-        >
-          {t("중단", "Stop")}
-        </button>
-      )}
-    </>
+  const stopButton = busy && run && (
+    <button
+      className="oh-stop"
+      disabled={run.status === "STOPPING"}
+      onClick={stop}
+    >
+      {t("중단", "Stop")}
+    </button>
   );
-  const saving =
-    selected &&
-    !busy &&
-    view &&
-    ["RUNNING", "STOPPING", "QUEUED"].includes(view.status);
+  const saving = selected && !busy && view && isTrainingActive(view);
   const status = saving
     ? t("DB 저장 대기", "Saving to DB")
     : (selected?.status ?? view?.status);
   const readout = busy ? progress : view;
-  const modeTitle = modeLabel(progress?.stage);
   const mapsLabel = t("맵 선택 · 제작", "Maps · Create");
   const controlsLabel = t("학습 · 비교 · 이력", "Train · Compare · History");
   const demoLabel = t("시연으로", "Demo");
@@ -477,18 +423,8 @@ export function Experiments() {
       </button>
     </div>
   );
-  const disabled =
-    blocked ||
-    !preview ||
-    ![robots, seconds, seed].every(Number.isInteger) ||
-    robots < 2 ||
-    robots > 100 ||
-    seconds < 1 ||
-    seconds > 300 ||
-    seed < 0 ||
-    seed > 2147483647;
-  const trainDisabled =
-    disabled || !Number.isInteger(gens) || gens < 1 || gens > 100;
+  const disabled = blocked || !preview || !canPreview || !validTime;
+  const trainDisabled = disabled || !inRange(gens, limits.maxGenerations);
   const workerStatus = connection
     ? t("실험 API 연결 실패", "Experiment API offline")
     : !active
@@ -503,80 +439,18 @@ export function Experiments() {
   const tabs = ko
     ? ["정책 학습", "알고리즘 비교", "결과 분석", "실행 이력"]
     : ["Training", "Compare", "Results", "History"];
-  const fastOption = (
-    <label>
-      <input
-        type="checkbox"
+  const fields = (training: boolean) =>
+    current && (
+      <ExperimentFields
+        training={training}
+        ko={ko}
+        map={current}
+        preview={preview}
+        settings={settings}
         disabled={busy || pending}
-        checked={fast}
-        onChange={(e) => turbo(e.target.checked)}
+        change={(patch) => setSettings({ ...settings, ...patch })}
       />
-      {t("고속 · 관전 및 재생 기록 생략", "Fast · no live or replay")}
-    </label>
-  );
-  const firstOrders = current && preview && (
-    <details className="order-preview">
-      <summary className="cursor-pointer font-semibold">
-        {t("시작·작업 자동 보충", "Added starts / jobs")} {preview.addedStarts}{" "}
-        / {preview.addedGoals} · {t("최대", "Max")} {preview.capacity} AMR ·{" "}
-        {t("첫 비교 주문 보기", "Preview first orders")}
-      </summary>
-      <div className="max-h-32 overflow-y-auto mt-1">
-        {preview.starts.map(([x, y], i) => {
-          const [a, b] = preview.goals[i];
-          return (
-            <span className="inline-block mr-2" key={i}>
-              {" "}
-              #{i + 1} ({x},{y})
-              {current.rows[current.rows.length - 1 - y][x] === "." ? "*" : ""}{" "}
-              → ({a},{b})
-              {current.rows[current.rows.length - 1 - b][a] === "." ? "*" : ""}
-            </span>
-          );
-        })}
-        <div>* {t("자동 보충", "Automatically added")}</div>
-      </div>
-    </details>
-  );
-  function fields(training: boolean) {
-    const Input = training ? TrainingInput : "input";
-    const field = (
-      label: string,
-      n: number,
-      set: (v: number) => void,
-      min: number,
-      max: number,
-    ) => (
-      <label className="min-w-0">
-        {label}{" "}
-        <Input
-          type="number"
-          value={Number.isNaN(n) ? "" : n}
-          min={min}
-          max={max}
-          disabled={busy || pending}
-          onChange={(e) => set(e.target.valueAsNumber)}
-        />
-      </label>
     );
-    return (
-      <>
-        {field(
-          training
-            ? t("연속 주문 평가 대수", "Evaluation robots")
-            : t("로봇", "Robots"),
-          robots,
-          setRobots,
-          2,
-          100,
-        )}
-        {training &&
-          field(t("최대 학습 시도", "Max attempts"), gens, setGens, 1, 100)}
-        {field(t("장면 시간(s)", "Seconds"), seconds, duration, 1, 300)}
-        {field("Seed", seed, setSeed, 0, 2147483647)}
-      </>
-    );
-  }
   function trainingSettings(inRail: boolean) {
     const total = progress?.fit?.horizon ?? progress?.caseTotal;
     const done = progress?.fit?.depth ?? progress?.caseIndex;
@@ -615,20 +489,14 @@ export function Experiments() {
                       " / " +
                       gens}
               </strong>
-              <span>{num(progress.tickRate / 10)}×</span>
+              <span>{num(progress.tickRate / ticksPerSecond)}×</span>
             </div>
-            {!!total && (
-              <label>
+            {!!total && done != null && (
+              <TrainingMeter value={done} total={total}>
                 {progress.fit
                   ? t("정책 계산", "Policy fit")
-                  : t("장면", "Case")}{" "}
-                {done} / {total}
-                <progress
-                  max={total}
-                  value={done}
-                  className="block w-full mt-1.5 h-1.5 rounded-full overflow-hidden accent-blue-500"
-                />
-              </label>
+                  : t("장면", "Case")}
+              </TrainingMeter>
             )}
           </div>
         )}
@@ -639,28 +507,8 @@ export function Experiments() {
             if (!trainDisabled) void launch("train", []);
           }}
         >
-          <div className="map-fields grid grid-cols-2 gap-3">
-            {fields(true)}
-          </div>
-          <div className="map-options grid gap-2">
-            {fastOption}
-            <label>
-              <input
-                disabled={busy || pending}
-                type="checkbox"
-                checked={auto}
-                onChange={(e) => automatic(e.target.checked)}
-              />
-              {t("학습 후 11종 자동 비교", "Compare all 11 after training")}
-            </label>
-          </div>
-          {firstOrders}
-          <p className="leading-relaxed text-[#636369] dark:text-[#A1A1A6]">
-            {t(
-              "소형 평가와 경험 수집 대수는 장면별로 다릅니다. 패널을 닫아도 학습은 계속됩니다.",
-              "Training and small evaluations vary in fleet size. Closing the panel leaves the run active.",
-            )}
-          </p>
+          {fields(true)}
+          <TrainingHint ko={ko} />
           <TrainingCommand
             active={busy}
             disabled={
@@ -702,18 +550,19 @@ export function Experiments() {
             }
             replayGeneration={null}
             runId={runId}
-            context={modeTitle ?? name}
+            context={modeTitle}
             mapActions={mapActions}
             training={
               <>
                 {busy && progress ? (
                   <span>
-                    G{progress.generation} · {num(progress.tickRate / 10)}×
+                    G{progress.generation} ·{" "}
+                    {num(progress.tickRate / ticksPerSecond)}×
                   </span>
                 ) : (
                   status && <span>{experimentStatus(status, ko)}</span>
                 )}
-                {buttons}
+                {stopButton}
               </>
             }
             progress={{
@@ -784,15 +633,16 @@ export function Experiments() {
                   {progress.fit
                     ? progress.fit.depth + "/" + progress.fit.horizon
                     : progress.caseIndex + "/" + progress.caseTotal}{" "}
-                  · {num(progress.tickRate / 10)}× · {num(progress.tickRate)}{" "}
-                  tick/s ·{" "}
+                  · {num(progress.tickRate / ticksPerSecond)}× ·{" "}
+                  {num(progress.tickRate)} tick/s ·{" "}
                 </>
               )}
-              {t("가상", "Virtual")} {num((readout.ticks ?? 0) / 10)}s ·{" "}
+              {t("가상", "Virtual")}{" "}
+              {num((readout.ticks ?? 0) / ticksPerSecond)}s ·{" "}
               {t("경과", "Elapsed")} {num(readout.elapsedSeconds ?? 0)}s
             </span>
           )}
-          {tab !== 0 && buttons}
+          {tab !== 0 && stopButton}
           <button style={{ marginLeft: "auto" }} onClick={() => expand(false)}>
             {t("닫기", "Close")}
           </button>
@@ -824,11 +674,7 @@ export function Experiments() {
                 {tab === 0 && trainingSettings(false)}
                 {tab === 1 && (
                   <>
-                    <div className="mx-row">
-                      {fields(false)}
-                      {fastOption}
-                    </div>
-                    {firstOrders}
+                    {fields(false)}
                     <div className="mx-row">
                       <select
                         aria-label="MBRL"
@@ -857,9 +703,15 @@ export function Experiments() {
                           )}
                       </select>
                       <button
-                        onClick={() => check(checked.length === 11 ? [] : all)}
+                        onClick={() =>
+                          check(
+                            checked.length === baselineIds.length
+                              ? []
+                              : baselineIds,
+                          )
+                        }
                       >
-                        {checked.length === 11
+                        {checked.length === baselineIds.length
                           ? t("선택 해제", "Clear")
                           : t("전체 선택", "Select all")}
                       </button>
@@ -872,13 +724,16 @@ export function Experiments() {
                       <button
                         className="primary"
                         disabled={disabled}
-                        onClick={() => launch("compare", all)}
+                        onClick={() => launch("compare", baselineIds)}
                       >
-                        {t("11종 전체 실행", "Run all 11")}
+                        {t(
+                          `${baselineIds.length}종 전체 실행`,
+                          `Run all ${baselineIds.length}`,
+                        )}
                       </button>
                     </div>
                     <div className="mx-methods">
-                      {all.map((m) => (
+                      {baselineIds.map((m) => (
                         <div className="mx-row" key={m}>
                           <label>
                             <input
@@ -948,7 +803,7 @@ export function Experiments() {
                           c.mode === "train"
                             ? t("학습", "Train")
                             : t("비교", "Compare"),
-                          c.ticks / 10 + " s",
+                          c.ticks / ticksPerSecond + " s",
                           c.robots + " AMR",
                           "seed " + c.seed,
                           c.methods.map((m) => methods[m]).join(", "),
@@ -960,9 +815,10 @@ export function Experiments() {
                             <button
                               disabled={busy}
                               onClick={() => {
-                                setRobots(c.robots);
-                                setSeed(c.seed);
-                                duration(c.ticks / 10);
+                                setSettings({
+                                  ...settings,
+                                  ...workloadFrom(c),
+                                });
                                 inspect(r.runId);
                                 show(2);
                                 replay(undefined);
@@ -973,14 +829,7 @@ export function Experiments() {
                             <button
                               disabled={busy}
                               onClick={() => {
-                                setRobots(c.robots);
-                                setSeed(c.seed);
-                                duration(c.ticks / 10);
-                                setGens(c.maxGenerations);
-                                automatic(
-                                  c.mode === "train" && !!c.methods.length,
-                                );
-                                turbo(c.fast);
+                                setSettings(settingsFrom(c));
                                 check(c.methods);
                                 replay(undefined);
                                 inspect("");

@@ -1,16 +1,13 @@
 import { memo } from "react";
 import { GitCompareArrows } from "lucide-react";
 
-// Core trainer CLI --methods defaults. These are not local-training/start options.
-const local = [
-  "A*",
-  "Yield",
-  "Yield North",
-  "Yield East",
-  "Yield South",
-  "Yield West",
-];
-const central = ["Core", "Space-Time A*", "SIPP", "LaCAM", "Rolling SIPP"];
+import {
+  baselineIds,
+  localPolicies,
+  centralPlanners,
+} from "./experimentRun.ts";
+const local = Object.values(localPolicies);
+const central = Object.values(centralPlanners);
 
 export const OfflineBaselines = memo(function OfflineBaselines({
   ko,
@@ -28,14 +25,14 @@ export const OfflineBaselines = memo(function OfflineBaselines({
           {ko ? "오프라인 비교군" : "Offline baselines"}
           <span className="text-xs font-medium text-[#636369] dark:text-[#A1A1A6]">
             {ko
-              ? `기본 ${local.length + central.length}종`
-              : `${local.length + central.length} defaults`}
+              ? `기본 ${baselineIds.length}종`
+              : `${baselineIds.length} defaults`}
           </span>
         </h2>
         <p className="mt-1.5 leading-relaxed text-[#636369] dark:text-[#A1A1A6]">
           {ko
-            ? "하단 맵 선택 후 알고리즘 비교에서 실행하세요. 공통 학습은 별도 실험입니다."
-            : "Choose a map below to run these comparisons separately from common training."}
+            ? "상단에서 맵을 선택한 후 알고리즘 비교에서 실행하세요. 공통 학습은 별도 실험입니다."
+            : "Choose a map above to run these comparisons separately from common training."}
         </p>
       </div>
       <div className="grid gap-3">
