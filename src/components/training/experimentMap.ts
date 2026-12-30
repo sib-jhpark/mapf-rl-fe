@@ -1,0 +1,131 @@
+import {
+  maxTrainingCells,
+  type TrainingFrame,
+} from "../../contracts/adapters/localTraining.ts";
+export type Grid = { name: string; rows: string[] };
+export type Saved = Grid & {
+  mapId: string;
+  revision: number;
+  builtin: boolean;
+  digest: string;
+};
+export function experimentViews({
+  builtin,
+  rows,
+}: Pick<Saved, "builtin" | "rows">) {
+  // The classic plan can draw sparse grids. The 3D warehouse allocates the full rectangle.
+  return {
+    classic: builtin,
+    spatial: builtin && rows.length * rows[0].length <= maxTrainingCells,
+  };
+}
+export type Point = [number, number];
+export interface Preview {
+  starts: Point[];
+  goals: Point[];
+  headings: (0 | 1 | 2 | 3)[];
+  addedStarts: number;
+  addedGoals: number;
+  capacity: number;
+  isolated: number;
+}
+export const keyOf = (m: { mapId: string; revision: number }) =>
+  m.mapId + "/" + m.revision;
+export const size = (rows: string[]) => rows[0].length + " × " + rows.length;
+export function checkGrid(grid: Grid) {
+  if (
+    !grid ||
+    typeof grid.name !== "string" ||
+    !grid.name.trim() ||
+    grid.name.length > 80 ||
+    !Array.isArray(grid.rows) ||
+    !grid.rows.length ||
+    grid.rows.length > 256 ||
+    grid.rows.some(
+      (r) =>
+        typeof r !== "string" ||
+        r.length !== grid.rows[0].length ||
+        !/^([.#RW^>v<]){1,256}$/.test(r),
+    )
+  )
+    throw Error("Invalid grid (1–256)");
+  return { name: grid.name, rows: grid.rows };
+}
+export function importMap(file: string, text: string): Grid {
+  const name = file.replace(/\.[^.]+$/, "");
+  if (file.toLowerCase().endsWith(".map")) {
+    const [type, h, w, tag, ...lines] = text.trim().split(/\r?\n/);
+    if (
+      !/^type (octile|grid)$/.test(type) ||
+      tag !== "map" ||
+      h !== "height " + lines.length ||
+      w !== "width " + lines[0]?.length ||
+      lines.some((r) => /[^.G@OTSW]/.test(r))
+    )
+      throw Error("Invalid Moving AI map");
+    return checkGrid({
+      name,
+      rows: lines.map((r) => r.replace(/[G]/g, ".").replace(/[@OTSW]/g, "#")),
+    });
+  }
+  const data = JSON.parse(text);
+  if (data.contractVersion !== "1.0.0" || data.resolutionMeters !== 1)
+    throw Error("Expected 1.0.0 / 1 m");
+  if (data.rows) return checkGrid(data);
+  const { widthCells: w, heightCells: h, cells } = data;
+  if (
+    !Number.isInteger(w) ||
+    !Number.isInteger(h) ||
+    w < 1 ||
+    h < 1 ||
+    w > 256 ||
+    h > 256 ||
+    !Array.isArray(cells) ||
+    cells.length !== w * h ||
+    cells.some((c: unknown) => c !== 0 && c !== 1)
+  )
+    throw Error("Invalid raster");
+  return checkGrid({
+    name,
+    rows: Array.from({ length: h }, (_, i) =>
+      cells
+        .slice(i * w, i * w + w)
+        .map((v: number) => (v ? "#" : "."))
+        .join(""),
+    ).reverse(),
+  });
+}
+export function download(file: string, content: string) {
+  const url = URL.createObjectURL(
+    new Blob([content], {
+      type: file.endsWith(".csv") ? "text/csv" : "application/json",
+    }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+export function exportGrid(grid: Grid) {
+  download(
+    grid.name + ".json",
+    JSON.stringify(
+      { contractVersion: "1.0.0", resolutionMeters: 1, ...checkGrid(grid) },
+      null,
+      2,
+    ),
+  );
+}
+// Keep the exact raster bounds, even when the outer rows are all walls.
+export const grids = new WeakMap<Point[], Grid>();
+export function floor(grid: Grid) {
+  const free: TrainingFrame["free"] = [];
+  grid.rows.forEach((r, j) =>
+    [...r].forEach((c, i) => {
+      if (!"#R".includes(c)) free.push([i, grid.rows.length - 1 - j]);
+    }),
+  );
+  grids.set(free, grid);
+  return free;
+}

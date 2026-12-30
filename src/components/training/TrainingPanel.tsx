@@ -1,5 +1,10 @@
-import { memo, useState } from "react";
-import { Activity, Play, Square } from "lucide-react";
+import { memo, useState, type ReactNode } from "react";
+import { Square } from "lucide-react";
+import {
+  TrainingHeading,
+  TrainingCommand,
+  TrainingInput,
+} from "./TrainingControls.tsx";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { isTrainingActive } from "../../contracts/adapters/localTraining.ts";
 import { generateUuidV4 } from "../../utils/ids/ids.ts";
@@ -9,12 +14,13 @@ import { TrainingMap } from "./TrainingMap.tsx";
 import { useTraining } from "./useTraining.ts";
 
 const muted = "text-[#636369] dark:text-[#A1A1A6]";
-const input =
-  "mt-1.5 w-full rounded-xl border border-black/10 dark:border-white/15 bg-transparent px-3 py-2.5 text-sm font-semibold disabled:opacity-60";
 const warning = "rounded-xl bg-amber-500/10 p-3 text-[var(--status-warning)]";
-const action = "rail-command w-full text-white enabled:hover:opacity-90";
 
-export const TrainingPanel = memo(function TrainingPanel() {
+export const TrainingPanel = memo(function TrainingPanel({
+  mapActions,
+}: {
+  mapActions: ReactNode;
+}) {
   const ko = useAppConfig().language === "ko";
   const { snapshot, readError, writeError, stale, pending, submit, motion } =
     useTraining();
@@ -101,6 +107,7 @@ export const TrainingPanel = memo(function TrainingPanel() {
       : state;
   return (
     <TrainingMap
+      mapActions={mapActions}
       active={active}
       context={p ? "G" + p.generation + " · " + (live ? stage : state) : state}
       runId={run?.runId}
@@ -139,24 +146,12 @@ export const TrainingPanel = memo(function TrainingPanel() {
       }
     >
       <section className="space-y-3">
-        <div className="flex flex-wrap justify-between gap-1 items-center">
-          <h2
-            id="training-title"
-            className="flex gap-1.5 items-center font-bold text-sm"
-          >
-            <Activity className="text-[var(--apple-blue)]" size={17} />
-            MBRL <span className="text-[var(--status-info)]">R5.3</span>
-          </h2>
-          <span
-            role="status"
-            className="inline-flex items-center gap-1.5 font-semibold"
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${!connected ? "bg-amber-500" : active ? "bg-emerald-500" : "bg-slate-400"}`}
-            />
-            {readError ? (ko ? "연결 끊김" : "Disconnected") : trainer}
-          </span>
-        </div>
+        <TrainingHeading
+          id="training-title"
+          active={active}
+          connected={connected}
+          status={readError ? (ko ? "연결 끊김" : "Disconnected") : trainer}
+        />
         <p className={`leading-relaxed ${muted}`}>
           {ko
             ? "모델 기반 강화학습으로 로봇별 이동 정책을 학습합니다. 운영 로봇에는 배포되지 않습니다."
@@ -281,11 +276,8 @@ export const TrainingPanel = memo(function TrainingPanel() {
           <div className="grid grid-cols-2 gap-3">
             <label>
               {ko ? "연속 주문 평가 대수" : "Evaluation robots"}
-              <input
-                className={input}
+              <TrainingInput
                 disabled={active || pending}
-                required
-                type="number"
                 min={2}
                 max={100}
                 value={active ? run?.robots : robots}
@@ -294,11 +286,8 @@ export const TrainingPanel = memo(function TrainingPanel() {
             </label>
             <label>
               {ko ? "최대 학습 시도" : "Max attempts"}
-              <input
-                className={input}
+              <TrainingInput
                 disabled={active || pending}
-                required
-                type="number"
                 min={1}
                 max={100}
                 value={active ? run?.maxGenerations : attempts}
@@ -311,26 +300,21 @@ export const TrainingPanel = memo(function TrainingPanel() {
               ? "소형 평가와 경험 수집 대수는 장면별로 다릅니다. 패널을 닫아도 학습은 계속됩니다."
               : "Training and small evaluations vary in fleet size. Closing the panel leaves the run active."}
           </p>
-          {active && run ? (
-            <button
-              type="button"
-              className={`${action} bg-[#D70015]`}
-              disabled={blocked || run.status === "STOPPING"}
-              onClick={stopTraining}
-            >
-              <Square size={13} fill="currentColor" />
-              {ko ? "학습 중단" : "Stop training"}
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className={`${action} bg-[#0071E3]`}
-              disabled={!connected || blocked}
-            >
-              <Play size={13} fill="currentColor" />
-              {ko ? "새 학습 시작" : "Start training"}
-            </button>
-          )}
+          <TrainingCommand
+            active={active}
+            disabled={
+              blocked || (active ? run?.status === "STOPPING" : !connected)
+            }
+            stop={stopTraining}
+          >
+            {active
+              ? ko
+                ? "학습 중단"
+                : "Stop training"
+              : ko
+                ? "새 학습 시작"
+                : "Start training"}
+          </TrainingCommand>
         </form>
       </section>
       <TrainingResults key={run?.runId} rows={p?.results} ko={ko} />

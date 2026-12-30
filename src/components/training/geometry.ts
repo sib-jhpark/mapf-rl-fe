@@ -1,3 +1,4 @@
+import { grids } from "./experimentMap.ts";
 import {
   bands,
   fulfillmentBounds,
@@ -38,6 +39,14 @@ export function fulfillmentOverview(fovDegrees: number, slope: number) {
 
 // The lab puts metre coordinates at cell centres. A raster starts at its SW edge.
 export function trainingBounds(free: TrainingFrame["free"]): MapDimensions {
+  const grid = grids.get(free);
+  if (grid)
+    return {
+      origin: { xMeters: -0.5, yMeters: -0.5 },
+      widthCells: grid.rows[0].length,
+      heightCells: grid.rows.length,
+      resolutionMeters: 1,
+    };
   if (free === fulfillmentCells) return fulfillmentBounds;
   const xs = free.map((p) => p[0]),
     ys = free.map((p) => p[1]);

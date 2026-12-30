@@ -44,7 +44,8 @@ function truck(ctx: Brush, x: number, top: boolean, color: string) {
 function operator(ctx: Brush, x: number, detailed: boolean) {
   ctx.save();
   ctx.translate(x + 0.5, H - operatorY - 0.5);
-  if (detailed) ctx.scale(0.63, 0.63);
+  const size = detailed ? 0.55 : 0.64;
+  ctx.scale(size, size);
   ctx.fillStyle = "#213953";
   ctx.beginPath();
   ctx.roundRect(-0.82, -0.44, 1.64, 0.88, 0.3);
@@ -139,12 +140,21 @@ export function paintFulfillment(
       rect(x, y, w, h, line + "72");
   }
   for (const { x, end } of islands) {
-    rect(x, 51, end - x, 7, warm + "32");
-    for (const y of [51, 57])
-      for (let i = x; i < end; i++) {
-        if (!desks.some((d) => Math.abs(i - d.x) <= 2))
-          rect(i, y + 0.44, 1, 0.12, warm);
-      }
+    if (ops) {
+      rect(x, operatorY, end - x, 1, warm + "35");
+      for (const offset of [0, 0.94])
+        rect(x, operatorY + offset, end - x, 0.06, warm + "a8");
+    } else rect(x, 51, end - x, 7, warm + "32");
+  }
+  if (ops) {
+    for (const { x } of buffers) {
+      rect(x, operatorY + 1, 11, 1, cool + "22");
+      rect(x, operatorY - 1, 11, 1, warm + "22");
+    }
+    for (const { x } of desks) {
+      rect(x, operatorY + 1, 2, 1, cool + "35");
+      rect(x, operatorY - 1, 1, 1, warm + "35");
+    }
   }
   rect(61, 54, 2, 1, "#ffd25794");
   for (const { x, y, type, kind } of Object.values(ports)) {
@@ -197,6 +207,20 @@ export function paintFulfillment(
       for (let i = 0; i < w; i++)
         if (type === "P" || i % 4 < 2) rack(ctx, x + i + 0.5, H - y - 9.5, 10);
   for (const { x } of desks) {
+    if (ops) {
+      // Bench with a parcel mat, barcode and handheld scanner beside the worker.
+      rect(x + 1, operatorY + 0.02, 1.9, 0.96, "#42566b");
+      rect(x + 1.08, operatorY + 0.1, 1.74, 0.8, "#bac8d4");
+      rect(x + 1.15, operatorY + 0.18, 0.7, 0.64, "#708294");
+      rect(x + 1.94, operatorY + 0.22, 0.44, 0.56, "#ffffff");
+      for (const n of [0, 2, 3, 5, 7])
+        rect(x + 1.98 + n * 0.045, operatorY + 0.3, 0.03, 0.4, "#13283f");
+      rect(x + 2.56, operatorY + 0.19, 0.14, 0.47, "#263b53");
+      rect(x + 2.44, operatorY + 0.49, 0.37, 0.26, "#263b53");
+      rect(x + 2.44, operatorY + 0.52, 0.05, 0.2, "#34d399");
+      operator(ctx, x, detailed);
+      continue;
+    }
     for (const side of [-1, 1])
       rect(x - 2, 51.46 + side * 0.36, 5, 0.08, "#677a8f");
     rect(x - 2, 52, 1, operatorY - 51, "#607286");
@@ -290,22 +314,38 @@ export function fulfillmentLabels(
             : " Mobile";
     tag(x + w / 2, y + 5, zone + text, ink, true);
   }
-  for (const b of buffers)
-    tag(b.x + 5.5, 54.5, b.zone + (ko ? " 대기" : " Buffer"), ink);
-  for (const [i, a] of islands.entries()) {
-    const x = (a.x + a.end) / 2;
+  for (const b of buffers) {
     tag(
-      x,
-      54.5,
-      a.zone + (scale < 2.2 ? "" : ko ? " · 2명" : " · 2"),
-      warm,
+      b.x + 5.5,
+      operatorY + 0.5,
+      b.zone + (ko ? " 대기" : " Buffer"),
+      ink,
       true,
     );
-    if (scale > 13)
-      for (const d of desks.slice(i * 2, i * 2 + 2)) {
-        tag(d.x + 0.5, 59.85, d.id + (ko ? " 인수" : " Pickup"), cool, true);
-        tag(d.x - 1.5, 49.3, ko ? "반입" : "In", ink, true);
-        tag(d.x + 2.5, 49.3, ko ? "회수" : "Out", ink, true);
+    if (scale > 10) {
+      tag(b.x + 5.5, operatorY + 2.8, "AGV", cool);
+      tag(b.x + 5.5, operatorY - 1.8, "AMR", warm);
+    }
+  }
+  for (const { zone, x, end } of islands) {
+    const compact = scale < 10;
+    tag((x + end) / 2, operatorY + 0.5, zone, warm, true);
+    if (!compact)
+      for (const d of desks.filter((d) => d.zone === zone)) {
+        tag(
+          d.x + 1,
+          operatorY + 2.95,
+          d.id + (ko ? " 인수 ① ②" : " Pickup 1 / 2"),
+          cool,
+          true,
+        );
+        tag(
+          d.x + 1.5,
+          operatorY - 1.95,
+          ko ? "반입  ·  회수" : "Drop  ·  Return",
+          ink,
+          true,
+        );
       }
   }
   tag(

@@ -25,7 +25,7 @@ const scenes = [
   [
     "균등 분류",
     "기준 부하",
-    "6초마다 한 박스를 요청하고 네 출하 방면에 고르게 배정합니다. R10·R11에서 작업자 4명이 밀봉 박스를 AGV에 싣습니다.",
+    "6초마다 한 박스를 요청하고 네 출하 방면에 고르게 배정합니다. R10·R11에서 작업자 4명이 AGV 도착 후 바코드를 스캔하고 상자를 싣습니다.",
     "시간당 상차 수 · 주문 지연 p95",
   ],
   [
@@ -70,6 +70,7 @@ function workload() {
   const orders = [],
     byType: Record<"P" | "M", number[]> = { P: [], M: [] };
   slots.forEach((s, i) => byType[s.type].push(i));
+  const nextPickup = new Map<string, number>();
   // Unique locations for the entire episode. The coprime stride spreads tasks across all four zones.
   for (let j = 0; j < 750; j++) {
     const t = j * 6,
@@ -85,13 +86,17 @@ function workload() {
         ((k - 16) * 137 + (type === "M" ? 24 : 98) + 10 * list.length) %
           list.length
       ];
+    const desk = desks[(j + Math.floor(j / desks.length) + 1) % desks.length];
+    const index = nextPickup.get(desk.id) ?? 0;
+    nextPickup.set(desk.id, 1 - index);
     orders.push({
       box: "B" + String(j + 1).padStart(3, "0"),
       arrival: t < 180 ? null : t - 180,
       S3arrival: t < 180 ? null : t >= 1980 && t < 2100 ? 1800 : t - 180,
       store,
       input: "I" + (1 + (Math.floor(j / 2) % 4)) + (j % 2 ? "b" : "a"),
-      desk: desks[(j + Math.floor(j / desks.length) + 1) % desks.length].id,
+      desk: desk.id,
+      pickup: desk.pickups[index],
       release: t,
       output: "O" + out + side,
       S1output: "O" + skew + side,
@@ -123,7 +128,7 @@ function simultaneous() {
   });
 }
 export const brief = {
-  design: "FC-100 / 0.4",
+  design: "FC-100 / 0.5",
   units: "m, s",
   origin: "SW cell [0,0]; x east, y north",
   width: W,
@@ -139,6 +144,7 @@ export const brief = {
     zone,
     x,
     y: operatorY,
+    bench: { x: x + 1, y: operatorY },
   })),
   chargers,
   starts,

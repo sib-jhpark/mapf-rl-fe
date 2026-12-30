@@ -147,6 +147,31 @@ export class CoreApiClient {
     this.csrfTokenProvider = csrfTokenProvider;
   }
 
+  async experiment<T>(
+    path: string,
+    body?: { requestId: string; [key: string]: unknown },
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const route = "/api/v1/local-experiments/" + path;
+    const result = body
+      ? (
+          await this.postMutation(this.baseUrl + route, body, {
+            requestId: body.requestId,
+            timeoutMs: 15000,
+            signal,
+          })
+        ).data
+      : await this.getJson(route, { signal });
+    if (
+      !result ||
+      typeof result !== "object" ||
+      !("contractVersion" in result) ||
+      result.contractVersion !== "1.0.0"
+    )
+      throw new Error("Invalid experiment contract");
+    return result as T;
+  }
+
   async fetchTraining(
     options: FetchSnapshotOptions & { motion?: boolean } = {},
   ) {
@@ -475,6 +500,7 @@ export class CoreApiClient {
   ): Promise<MutationOutcome> {
     if (
       !isLiveMapAvailable() &&
+      !url.startsWith(`${this.baseUrl}/api/v1/local-experiments/`) &&
       url !== `${this.baseUrl}/api/v1/local-maps/activate` &&
       url !== `${this.baseUrl}/api/v1/local-training/start` &&
       url !== `${this.baseUrl}/api/v1/local-training/stop`

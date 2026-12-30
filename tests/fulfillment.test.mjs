@@ -18,6 +18,7 @@ import {
   fulfillmentCells,
   isFulfillment,
   pathTo,
+  operatorY,
   portByCell,
   ports,
   slots,
@@ -85,7 +86,7 @@ test("FC-100 perspective view covers the same north and south floor limits as th
 
 test("FC-100 is a local floor with four staffed positions and two unmanned buffers", () => {
   assert.deepEqual([bounds.widthCells, bounds.heightCells], [120, 100]);
-  assert.equal(clip.free.length, 6553);
+  assert.equal(clip.free.length, 7291);
   assert.equal(brief.freeCells, clip.free.length);
   assert.ok(clip.free.length > maxTrainingCells);
   assert.equal(isFulfillment(clip), true);
@@ -116,11 +117,11 @@ test("FC-100 is a local floor with four staffed positions and two unmanned buffe
     desks.map((d) => d.id),
   );
   assert.deepEqual(profile(starts), [20, 40, 40]);
-  assert.deepEqual(profile(slots), [720, 480, 0]);
+  assert.deepEqual(profile(slots), [400, 480, 0]);
   assert.equal(new Set(starts.map(key)).size, 100);
   assert.equal(new Set(starts.map((r) => r.id)).size, 100);
   const stations = Object.values(ports);
-  assert.equal(stations.length, 168);
+  assert.equal(stations.length, 172);
   assert.equal(portByCell.size, stations.length);
   assert.ok(stations.every((p) => at(p.x, p.y).traversable));
   for (const section of ["amrWait", "agvWait"]) {
@@ -128,20 +129,32 @@ test("FC-100 is a local floor with four staffed positions and two unmanned buffe
     assert.equal(new Set(bays).size, 24);
     assert.ok(bays.every((b) => ports[b].kind === section));
   }
-  for (const { zone, x, drop, collect, pickup } of desks) {
-    assert.equal(at(x, 57).zone, zone);
-    assert.equal(at(x, 57).type, "workstation");
-    assert.equal(at(x, 57).traversable, false);
-    for (const name of [drop, collect, pickup]) {
+  for (const { zone, x, drop, collect, pickups } of desks) {
+    assert.equal(at(x, operatorY).zone, zone);
+    assert.equal(at(x, operatorY).type, "workstation");
+    assert.equal(at(x, operatorY).traversable, false);
+    assert.deepEqual([ports[drop].x, ports[drop].y], [x, operatorY - 1]);
+    assert.deepEqual(
+      pickups.map((id) => [ports[id].x, ports[id].y]),
+      [
+        [x, operatorY + 1],
+        [x + 1, operatorY + 1],
+      ],
+    );
+    for (const id of pickups) {
+      assert.equal(ports[id].kind, "pickup");
+      assert.equal(ports[id].type, "G");
+    }
+    for (const name of [drop, collect, ...pickups]) {
       const p = ports[name];
       const face = at(p.x, p.y);
       assert.equal(face.zone, name);
       assert.equal(face.service, p.kind);
     }
   }
-  assert.equal(at(14, 51).zone, "R9");
-  assert.equal(at(99, 57).zone, "R12");
-  for (const x of [14, 99]) assert.equal(at(x, 51).type, "buffer");
+  assert.equal(at(14, operatorY).zone, "R9");
+  assert.equal(at(99, operatorY).zone, "R12");
+  for (const x of [14, 99]) assert.equal(at(x, operatorY).type, "buffer");
   assert.equal(at(15, 0).zone, "IN1");
   assert.equal(at(15, 5).type, "conveyor");
   assert.equal(at(105, 99).zone, "OUT4");
@@ -149,6 +162,23 @@ test("FC-100 is a local floor with four staffed positions and two unmanned buffe
   assert.equal(at(32, 33).model, "M");
   assert.equal(at(59, 54).traversable, false);
   assert.equal(at(60, 54).traversable, true);
+});
+
+test("Each high bay has four two-metre through aisles serving both rack faces", () => {
+  for (const zone of ["R1", "R4", "R5", "R8"]) {
+    const racks = slots.filter((s) => s.zone === zone);
+    const { x, y } = racks[0];
+    for (const rack of racks) {
+      assert.equal(Math.abs(rack.x - rack.accessX), 1);
+      assert.equal(rack.y, rack.accessY);
+    }
+    for (const dx of [2, 6, 10, 14])
+      for (const lane of [x + dx, x + dx + 1]) {
+        const path = pathTo({ x: lane, y: y - 1 }, { x: lane, y: y + 10 }, "P");
+        assert.equal(path.length, 12);
+        assert.ok(path.every(([u, v]) => u === lane && at(u, v).traversable));
+      }
+  }
 });
 
 test("Only AGVs can reach the six northern charger sets, including each queue", () => {
@@ -236,9 +266,10 @@ test("All six exported scenarios use the same desks, fleet and grid as the viewe
     ).length,
     70,
   );
+  assert.equal(new Set(orders.map((o) => o.pickup)).size, 8);
   for (const o of orders) {
     const desk = desks.find((d) => d.id === o.desk);
-    assert.ok(desk);
+    assert.ok(desk.pickups.includes(o.pickup));
     assert.ok(ports[o.input].type.includes(slots[o.store].type));
     assert.equal(ports[o.output].type, "G");
     assert.equal(ports[o.S1output].type, "G");
@@ -290,7 +321,7 @@ test("Seeking preserves handoff order, empty returns, service phases and job cou
   const visit = (name) => clip.visits.flat().find((v) => v.name === name);
   for (const [i, desk] of desks.entries()) {
     const drop = visit(desk.drop),
-      pickup = visit(desk.pickup),
+      pickup = clip.handoffs[i].pickup,
       collect = visit(desk.collect);
     assert.ok(pickup.start >= drop.end + brief.continuous.workerSeconds * 10);
     assert.ok(collect.start >= pickup.end);
@@ -300,13 +331,19 @@ test("Seeking preserves handoff order, empty returns, service phases and job cou
     assert.equal(waiting[2], ports[desk.collect].y);
     const index = clip.visits.findIndex((list) => list.includes(pickup));
     assert.equal(starts[index].type, "G");
+    assert.ok(desk.pickups.includes(pickup.name));
+    assert.ok(
+      frame(pickup.start).parcels.some(
+        (p) => p.scanning && p.x === desk.x + 1 && p.y === operatorY,
+      ),
+    );
     const lower = frame(pickup.start + 17);
     assert.equal(lower.reaches[i], 1);
     assert.ok(
       lower.parcels.some(
         (p) =>
-          p.x === desk.x &&
-          p.y === 58 &&
+          p.x === ports[pickup.name].x &&
+          p.y === ports[pickup.name].y &&
           Math.abs(p.height - rollerHeight) < 1e-6,
       ),
     );

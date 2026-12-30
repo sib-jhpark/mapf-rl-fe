@@ -74,7 +74,7 @@ function saveFulfillment() {
   const file = new Blob([JSON.stringify(brief)], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = "FC-100-grid-v4.json";
+  link.download = "FC-100-grid-v5.json";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
@@ -90,6 +90,7 @@ const fcChapters = [
   { id: 4, Icon: Warehouse, ko: "입고장", en: "Receiving" },
 ];
 type HudProps = {
+  mapName?: string;
   ko: boolean;
   surface: ReactNode;
   notice: ReactNode;
@@ -99,6 +100,7 @@ type HudProps = {
   slot: number;
   source: string;
   context?: string;
+  has3D: boolean;
   mode: View;
   plan: PlanControls;
   dismissNode?: () => void;
@@ -119,6 +121,7 @@ type HudProps = {
   view: (mode: View) => void;
   rate: () => void;
   sources: ReactNode;
+  mapActions: ReactNode;
   training: ReactNode;
   trainingSettings: ReactNode;
   quality: Quality;
@@ -227,6 +230,7 @@ export function ObserverHud(props: HudProps) {
     function key(e: KeyboardEvent) {
       if (
         e.defaultPrevented ||
+        (e.target instanceof Element && e.target.closest("dialog")) ||
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
@@ -298,6 +302,7 @@ export function ObserverHud(props: HudProps) {
         return (
           <button
             key={m}
+            type="button"
             onClick={() => {
               setPanel(null);
               props.view(m);
@@ -366,8 +371,33 @@ export function ObserverHud(props: HudProps) {
       role="region"
       aria-label={ko ? "정책 모니터" : "Policy monitor"}
     >
-      {!clean && frame && (
-        <ControlMetrics rows={rows} clip={clip} tick={frame.tick} ko={ko} />
+      {!clean && (
+        <div className="control-overview">
+          <div
+            className="control-map-card"
+            title={props.mapName ?? frame?.scene}
+          >
+            <i>
+              <Map size={14} />
+            </i>
+            <div>
+              <span>
+                {props.mapName
+                  ? ko
+                    ? "현재 맵"
+                    : "Current map"
+                  : ko
+                    ? "현재 장면"
+                    : "Scene"}
+              </span>
+              <strong>{props.mapName ?? frame?.scene ?? "—"}</strong>
+            </div>
+          </div>
+          {frame && (
+            <ControlMetrics rows={rows} clip={clip} tick={frame.tick} ko={ko} />
+          )}
+          {props.mapActions}
+        </div>
       )}
       <div className="oh-stage">
         <div className="oh-pane">
@@ -601,29 +631,34 @@ export function ObserverHud(props: HudProps) {
                   />
                 ) : (
                   <div className="oh-options">
-                    <label>
-                      {ko ? "3D 화질" : "3D quality"}
-                      <select
-                        value={props.quality}
-                        onChange={(e) =>
-                          props.setQuality(e.target.value as Quality)
-                        }
-                      >
-                        {(
-                          ["auto", "high", "balanced", "performance"] as const
-                        ).map((q, i) => (
-                          <option key={q} value={q}>
-                            {
-                              (ko
-                                ? ["자동", "높음", "균형", "성능"]
-                                : ["Auto", "High", "Balanced", "Performance"])[
-                                i
-                              ]
-                            }
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {props.has3D && (
+                      <label>
+                        {ko ? "3D 화질" : "3D quality"}
+                        <select
+                          value={props.quality}
+                          onChange={(e) =>
+                            props.setQuality(e.target.value as Quality)
+                          }
+                        >
+                          {(
+                            ["auto", "high", "balanced", "performance"] as const
+                          ).map((q, i) => (
+                            <option key={q} value={q}>
+                              {
+                                (ko
+                                  ? ["자동", "높음", "균형", "성능"]
+                                  : [
+                                      "Auto",
+                                      "High",
+                                      "Balanced",
+                                      "Performance",
+                                    ])[i]
+                              }
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <button onClick={props.rate}>
                       {ko ? "목표 프레임" : "Frame limit"}{" "}
                       <b>{props.cap} FPS</b>

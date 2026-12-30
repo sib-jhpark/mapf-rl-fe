@@ -1,3 +1,5 @@
+import { Info } from "lucide-react";
+import type { experimentViews } from "./experimentMap.ts";
 import { fulfillmentPreview } from "./fulfillmentDemo.ts";
 import { isFulfillment, starts } from "../../domain/map/fulfillment.ts";
 import { drawPlanSample } from "./centerPaint.ts";
@@ -47,8 +49,15 @@ import { ObserverHud } from "./ObserverHud.tsx";
 type Source = "fulfillment" | "preview" | "live" | "replay";
 export type View = "2D" | "control" | "3D";
 type Props = {
+  experiment?: {
+    name: string;
+    status: string;
+    views: ReturnType<typeof experimentViews>;
+    clip?: Trajectory;
+  };
   progress?: TrainingProgress | null;
   wantMotion?: { current: boolean };
+  mapActions: ReactNode;
   training: ReactNode;
   children: ReactNode;
   context?: string;
@@ -65,6 +74,7 @@ async function preview(signal: AbortSignal) {
 }
 
 export function TrainingMap({
+  experiment,
   progress,
   wantMotion,
   active,
@@ -72,18 +82,24 @@ export function TrainingMap({
   empty,
   runId,
   replayGeneration,
+  mapActions,
   training,
   children,
   context,
 }: Props) {
   const { language, theme } = useAppConfig();
   const ko = language === "ko";
-  const [source, setSource] = useState<Source>(active ? "live" : "fulfillment");
+  const [source, setSource] = useState<Source>(
+    experiment?.clip ? "replay" : experiment || active ? "live" : "fulfillment",
+  );
   const [loadedRun, setLoadedRun] = useState(runId);
   const [generation, setGeneration] = useState(0);
   const [clip, setClip] = useState<Trajectory>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  // The legacy FC-100 fixtures predate the current aisles and handoff desks.
+  const has2D = experiment?.views.classic ?? source !== "fulfillment";
+  const has3D = experiment?.views.spatial ?? source !== "fulfillment";
   const [spatial, setSpatial] = useState(false);
   const [control, setControl] = useState(true);
   const [layers, setLayers] = useState({
@@ -92,7 +108,9 @@ export function TrainingMap({
     trails: false,
   });
   const [zoom, setZoom] = useState(100);
-  const [failed, setFailed] = useState(false);
+  const [viewNotice, setViewNotice] = useState<{
+    kind: "2D" | "3D" | "device" | "empty";
+  }>();
   const [paused, setPaused] = useState(false);
   const [frozen, setFrozen] = useState<LiveView | null>(null);
   const [hudView, setHudView] = useState<LiveView>();
@@ -133,6 +151,11 @@ export function TrainingMap({
   function load(source: Source, generation = 0) {
     setFps(0);
     setSource(source);
+    setViewNotice(undefined);
+    if (source === "fulfillment") {
+      setSpatial(false);
+      setControl(true);
+    }
     setGeneration(generation);
     setPaused(false);
     setFrozen(null);
@@ -153,11 +176,16 @@ export function TrainingMap({
     if (loadedRun === runId) return;
     setLoadedRun(runId);
     if (active || (source !== "preview" && source !== "fulfillment"))
-      load(active ? "live" : "fulfillment");
-  }, [loadedRun, runId, active, source]);
+      load(active || experiment ? "live" : "fulfillment");
+  }, [loadedRun, runId, active, source, experiment]);
   const replayRun = source === "replay" ? loadedRun : undefined;
   useEffect(() => {
     if (source === "live") return;
+    if (experiment?.clip) {
+      setClip(experiment.clip);
+      setSample(poseAt(experiment.clip, 0));
+      return;
+    }
     const c = new AbortController();
     const request =
       source === "fulfillment"
@@ -180,7 +208,7 @@ export function TrainingMap({
         if (!c.signal.aborted) setError(true);
       });
     return () => c.abort();
-  }, [source, replayRun, generation, retry]);
+  }, [source, replayRun, generation, retry, experiment?.clip]);
 
   // A single presentation clock across both views. Keep per-frame motion off
   // React's render path. Never synthesize motion between disjoint packets.
@@ -386,7 +414,7 @@ export function TrainingMap({
       () => {
         if (!settings.current.camera.spatial) return;
         setSpatial(false);
-        setFailed(true);
+        setViewNotice({ kind: "device" });
       },
     );
     function animate(time: number) {
@@ -526,6 +554,14 @@ export function TrainingMap({
     setPaused(!paused);
     refresh.current = true;
   }
+  useEffect(() => {
+    if (!viewNotice) return;
+    const timeout = window.setTimeout(
+      () => setViewNotice(undefined),
+      viewNotice.kind === "device" ? 5000 : 2500,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [viewNotice]);
   const stopped = playing ? paused : !!frozen;
   const headings = ko
     ? ["FC-100 시연", `시연 · ${centerCount}대`, "실시간", "DEV 재생"]
@@ -536,7 +572,9 @@ export function TrainingMap({
       ? "시연 · 학습 제외"
       : "Demo · excluded from training"
     : playing
-      ? "DEV · G" + generation
+      ? experiment
+        ? experiment.name + " · " + experiment.status
+        : "DEV · G" + generation
       : frozen
         ? ko
           ? "고정 화면"
@@ -579,18 +617,39 @@ export function TrainingMap({
     setFps(0);
   }
   function changeView(view: View) {
+    if (view !== "control") {
+      if (view === "2D" ? !has2D : !has3D) {
+        setViewNotice({ kind: view });
+        return;
+      }
+      if (!current) {
+        setViewNotice({ kind: "empty" });
+        return;
+      }
+    }
     setHovered(undefined);
     if (view !== "control") setNode(undefined);
     if (view !== "3D") setControl(view === "control");
     setSpatial(view === "3D");
-    setFailed(false);
+    setViewNotice(undefined);
   }
   return (
     <ObserverHud
       ko={ko}
+      mapName={
+        experiment?.name ??
+        (source === "preview"
+          ? ko
+            ? "물류센터"
+            : "Distribution Center"
+          : source === "fulfillment"
+            ? "FC-100"
+            : undefined)
+      }
       frame={current}
       clip={clip}
       slot={slot}
+      has3D={has3D}
       mode={spatial ? "3D" : control ? "control" : "2D"}
       plan={{
         layers,
@@ -611,7 +670,7 @@ export function TrainingMap({
         setLow(!(low && follow));
         setFollow(true);
       }}
-      backend={backend}
+      backend={control && !spatial ? (ko ? "2D 관제" : "2D Ops") : backend}
       cap={cap}
       transport={{
         stopped,
@@ -654,6 +713,7 @@ export function TrainingMap({
             />
             <div
               ref={sceneHost}
+              aria-hidden={!spatial}
               className="amr-spatial"
               role="img"
               aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
@@ -690,18 +750,33 @@ export function TrainingMap({
         </>
       }
       notice={
-        failed && (
-          <div role="alert" className="oh-fallback">
-            {ko
-              ? "3D를 열 수 없어 2D로 전환했습니다."
-              : "3D unavailable. Using 2D."}
-            <button type="button" onClick={() => changeView("3D")}>
-              {ko ? "재시도" : "Retry"}
-            </button>
+        viewNotice && (
+          <div role="status" className="oh-fallback">
+            <Info size={16} aria-hidden="true" />
+            {viewNotice.kind === "device" ? (
+              <>
+                {ko
+                  ? "3D 환경을 열 수 없어 이전 화면을 유지합니다."
+                  : "Could not open 3D. Keeping the previous view."}
+                <button type="button" onClick={() => changeView("3D")}>
+                  {ko ? "재시도" : "Retry"}
+                </button>
+              </>
+            ) : viewNotice.kind === "empty" ? (
+              ko ? (
+                "표시할 장면이 없습니다."
+              ) : (
+                "No scene to display."
+              )
+            ) : ko ? (
+              `이 맵에는 ${viewNotice.kind} 환경이 없습니다.`
+            ) : (
+              `This map has no ${viewNotice.kind} environment.`
+            )}
             <button
               type="button"
               aria-label={ko ? "알림 닫기" : "Dismiss"}
-              onClick={() => setFailed(false)}
+              onClick={() => setViewNotice(undefined)}
             >
               ×
             </button>
@@ -723,56 +798,61 @@ export function TrainingMap({
       reset={() => display.current?.fit()}
       view={changeView}
       rate={rate}
+      mapActions={mapActions}
       training={training}
       trainingSettings={children}
       quality={quality}
       setQuality={setQuality}
       sources={
-        <div className="oh-sources">
-          {(["fulfillment", "preview", "live", "replay"] as const).map(
-            (s, i) => (
-              <button
-                type="button"
-                key={s}
-                title={
-                  s === "fulfillment"
-                    ? ko
-                      ? "풀필먼트센터 100대 · R10·R11 작업자 4명 · 시연 전용"
-                      : "Fulfillment center · 100 robots · 4 operators · Demo only"
-                    : undefined
-                }
-                disabled={s === "replay" && replayGeneration == null}
-                aria-pressed={source === s}
-                onClick={() => {
-                  if (s !== source)
-                    load(s, s === "replay" ? replayGeneration! : 0);
-                }}
+        experiment ? (
+          <strong className="mx-name">{experiment.status}</strong>
+        ) : (
+          <div className="oh-sources">
+            {(["fulfillment", "preview", "live", "replay"] as const).map(
+              (s, i) => (
+                <button
+                  type="button"
+                  key={s}
+                  title={
+                    s === "fulfillment"
+                      ? ko
+                        ? "풀필먼트센터 100대 · R10·R11 작업자 4명 · 시연 전용"
+                        : "Fulfillment center · 100 robots · 4 operators · Demo only"
+                      : undefined
+                  }
+                  disabled={s === "replay" && replayGeneration == null}
+                  aria-pressed={source === s}
+                  onClick={() => {
+                    if (s !== source)
+                      load(s, s === "replay" ? replayGeneration! : 0);
+                  }}
+                >
+                  {headings[i]}
+                </button>
+              ),
+            )}
+            {source === "replay" && (
+              <select
+                className="oh-generation"
+                aria-label={ko ? "재생 세대" : "Replay generation"}
+                value={generation}
+                onChange={(e) => load(source, Number(e.target.value))}
               >
-                {headings[i]}
-              </button>
-            ),
-          )}
-          {source === "replay" && (
-            <select
-              className="oh-generation"
-              aria-label={ko ? "재생 세대" : "Replay generation"}
-              value={generation}
-              onChange={(e) => load(source, Number(e.target.value))}
-            >
-              {Array.from({ length: (replayGeneration ?? 0) + 1 }, (_, i) => (
-                <option value={i} key={i}>
-                  {i === 0
-                    ? ko
-                      ? "초기 정책"
-                      : "Initial policy"
-                    : ko
-                      ? i + "세대 후보"
-                      : "Candidate " + i}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+                {Array.from({ length: (replayGeneration ?? 0) + 1 }, (_, i) => (
+                  <option value={i} key={i}>
+                    {i === 0
+                      ? ko
+                        ? "초기 정책"
+                        : "Initial policy"
+                      : ko
+                        ? i + "세대 후보"
+                        : "Candidate " + i}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )
       }
     />
   );

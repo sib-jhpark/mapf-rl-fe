@@ -1,3 +1,4 @@
+import { grids } from "./experimentMap.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import {
   isFulfillment,
@@ -261,6 +262,31 @@ export function openPlan(
     }
     if (style !== "classic") {
       controlFloor(ink, bounds, free, center, dark, sparse, detailed);
+      const grid = grids.get(free);
+      if (grid) {
+        const px = detailed ? 32 : 18;
+        ink.save();
+        ink.scale(1 / px, 1 / px);
+        grid.rows.forEach((r, j) =>
+          [...r].forEach((c, i) => {
+            if (c === "." || c === "#") return;
+            if (c === "R" || c === "W") {
+              const type = c === "R" ? "rack" : "place";
+              guideCells.set(j * w + i, type);
+              drawMapNode(ink, type, i * px, j * px, px, px, dark);
+            } else {
+              ink.fillStyle = "#0891b2";
+              ink.font = "bold " + px * 0.76 + "px sans-serif";
+              ink.fillText(
+                "↑→↓←"["^>v<".indexOf(c)],
+                i * px + 0.15 * px,
+                j * px + 0.78 * px,
+              );
+            }
+          }),
+        );
+        ink.restore();
+      }
       if (center) {
         const size = detailed ? 32 : 18;
         ink.save();
@@ -433,7 +459,7 @@ export function openPlan(
     { clean, plan }: CameraOptions,
   ) {
     if (!plan) return;
-    const { control, dark } = plan;
+    const { control, dark, ko } = plan;
     if (!bounds || free !== frame.free) {
       const next = trainingBounds(frame.free);
       if (
@@ -580,7 +606,18 @@ export function openPlan(
         ? frame.parcels
         : (centerView?.parcels ?? [])) {
         const p = planPoint(bounds, parcel.x, parcel.y);
-        if (visible(camera.project(p))) box(p.x, p.y);
+        if (!visible(camera.project(p))) continue;
+        box(p.x, p.y);
+        if ("scanning" in parcel && parcel.scanning) {
+          ctx.save();
+          ctx.fillStyle = dark ? "#4ade80" : "#008453";
+          ctx.fillRect(p.x - 0.35, p.y - 0.04, 1.54, 0.08);
+          if (!clean && scale > 10) {
+            ctx.font = "bold 0.64px system-ui,sans-serif";
+            ctx.fillText(ko ? "스캔" : "Scan", p.x - 3.7, p.y + 0.23);
+          }
+          ctx.restore();
+        }
       }
     }
     if (symbols) drawParcels();

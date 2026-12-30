@@ -90,6 +90,8 @@
 .plan-tools strong,
 .control-tabs,
 .control-indicator,
+.control-map-card,
+.control-map-card i,
 .control-metrics > div,
 .control-metrics i {
   display: flex;
@@ -184,6 +186,7 @@
     .oh-panel,
     .plan-tools,
     .control-rail,
+    .control-map-card,
     .control-metrics > div,
     .oh-pane
   ) {
@@ -264,7 +267,13 @@
   pointer-events: none;
 }
 .oh-field .oh-fallback {
-  color: var(--warning);
+  color: var(--paper);
+  padding-inline-start: 12px;
+  font-size: 12px;
+}
+.oh-fallback > svg {
+  color: var(--gold);
+  flex-shrink: 0;
 }
 .oh-overlay {
   position: absolute;
@@ -274,27 +283,55 @@
 .oh-overlay :is(button, .oh-radar, .oh-focus) {
   pointer-events: auto;
 }
+.control-overview {
+  display: flex;
+  align-items: center;
+  padding: 8px var(--pad);
+  gap: 12px;
+  flex: none;
+}
 .control-metrics {
+  container: metric-row / inline-size;
+  flex: 1;
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: clamp(8px, 1vw, 16px);
-  padding: 10px var(--pad) 16px;
+  gap: 8px;
 }
+.control-map-card,
 .control-metrics > div {
-  padding: 11px 16px;
-  display: grid;
-  grid-template-columns: 24px 1fr auto;
-  column-gap: 8px;
-  row-gap: 6px;
+  padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 24px;
+  border-radius: 14px;
   box-shadow: var(--shadow);
   font-weight: 600;
+  white-space: nowrap;
 }
+.control-map-card {
+  width: clamp(190px, 15vw, 240px);
+  align-self: stretch;
+  padding-block: 3px;
+}
+.control-map-card i {
+  color: var(--gold);
+  flex: none;
+}
+.control-map-card > div {
+  display: contents;
+}
+.control-map-card strong {
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.control-map-card span,
 .control-metrics > div > span {
-  grid-column: 2/-1;
   color: var(--muted);
 }
+.control-map-card i,
 .control-metrics i {
   width: 24px;
   height: 24px;
@@ -303,8 +340,8 @@
   background: color-mix(in srgb, currentColor 11%, transparent);
 }
 .control-metrics b {
-  grid-column: 1/3;
-  font-size: 23px;
+  margin-left: auto;
+  font-size: 18px;
   font-weight: 700;
 }
 .control-metrics > div:first-child b {
@@ -324,9 +361,44 @@
   white-space: nowrap;
   font-size: 10px;
 }
-@media (max-width: 1330px) {
+@container metric-row (max-width: 1450px) {
   .control-metrics .control-capacity {
     display: none;
+  }
+}
+@container metric-row (max-width: 1100px) {
+  .control-metrics small {
+    display: none;
+  }
+}
+@media (max-width: 1179px) {
+  .control-map-card i {
+    display: none;
+  }
+  .control-map-card {
+    width: 150px;
+    font-size: 11px;
+    padding-inline: 8px;
+  }
+}
+@container metric-row (max-width: 780px) {
+  .control-metrics > div {
+    padding-inline: 8px;
+    font-size: 11px;
+  }
+  .control-metrics b {
+    font-size: 16px;
+  }
+}
+@container metric-row (max-width: 675px) {
+  .control-metrics i {
+    display: none;
+  }
+}
+@container metric-row (max-width: 530px) {
+  .control-metrics > div {
+    padding-inline: 3px;
+    gap: 2px;
   }
 }
 .amr-hud.control-hud[data-clean="false"] .oh-stage {
@@ -776,14 +848,21 @@
 .rail-training > section + section {
   border-top: 1px solid var(--line);
 }
+.mx button.rail-command,
 .amr-hud.control-hud .rail-training button.rail-command {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
   min-height: 38px;
   font-weight: 600;
   border-radius: 12px;
   background: #0071e3;
   color: white;
 }
-.amr-hud.control-hud .rail-training button[type="button"] {
+.mx button.rail-command[type="button"],
+.amr-hud.control-hud .rail-training button.rail-command[type="button"] {
   background: #d70015;
 }
 .rail-training summary.list-none::-webkit-details-marker {
@@ -1020,23 +1099,6 @@
 .control-rail .oh-list .oh-row:focus-visible {
   outline-offset: -2px;
 }
-@media (min-width: 900px) and (max-height: 800px) {
-  .control-metrics > div {
-    display: flex;
-    padding: 10px 12px;
-    border-radius: 18px;
-  }
-  .control-metrics b {
-    margin-left: auto;
-    font-size: 18px;
-  }
-  .control-metrics small {
-    display: none;
-  }
-  .control-metrics {
-    padding-block: 8px;
-  }
-}
 @media (max-width: 899px), (max-height: 600px) {
   .control-rail {
     position: absolute;
@@ -1068,18 +1130,29 @@
   .amr-hud.control-hud :is(.oh-sources, .oh-switch) button {
     padding-inline: 5px;
   }
-  .control-metrics {
+  .control-overview {
     padding-block: 6px;
+    gap: 6px;
+  }
+  .control-map-card {
+    width: clamp(68px, 18vw, 150px);
+    justify-content: center;
+  }
+  .control-map-card strong {
+    margin-left: 0;
+  }
+  .control-metrics {
     gap: 4px;
   }
+  .control-map-card,
   .control-metrics > div {
     padding: 5px;
     gap: 3px;
     font-size: 11px;
-    display: flex;
     flex-direction: column;
     border-radius: 10px;
   }
+  .control-map-card i,
   .control-metrics small,
   .control-metrics i {
     display: none;
@@ -1122,11 +1195,58 @@
   .control-metrics > div {
     font-size: 10px;
     padding: 4px 1px;
+    overflow: hidden;
+  }
+}
+@media (max-width: 600px) {
+  .control-map-card {
+    padding: 1px;
+  }
+  .control-map-card strong {
+    font-size: 10px;
+  }
+  .control-map-card span {
+    font-size: 9px;
+  }
+}
+@container metric-row (max-width: 355px) {
+  .control-metrics > div {
+    padding-inline: 1px;
+    font-size: 10px;
+    min-width: 0;
+  }
+  .control-metrics b {
+    font-size: 14px;
+  }
+  .control-metrics:lang(en) > div > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@container metric-row (max-width: 242px) {
+  .control-metrics i {
+    display: flex;
+    width: 16px;
+    height: 16px;
+    background: none;
+  }
+  .control-metrics > div > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container metric-row (max-width: 150px) {
+  .control-metrics b {
+    font-size: 11px;
   }
 }
 @media (max-height: 560px) {
-  .control-metrics {
-    display: none;
+  .control-overview {
+    padding-block: 3px;
   }
   .amr-hud.control-hud .oh-stage {
     margin-bottom: 0;

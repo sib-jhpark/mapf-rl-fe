@@ -31,7 +31,7 @@ export type Desk = {
   x: number;
   drop: string;
   collect: string;
-  pickup: string;
+  pickups: [string, string];
   amrWait: string[];
   agvWait: string[];
 };
@@ -92,43 +92,31 @@ for (const [row, y] of [18, 33].entries())
       type = col === 0 || col === 3 ? "P" : "M";
     const w = type === "P" ? 18 : 22;
     groups.push({ zone, x, y, w, type });
-    if (type === "P") {
-      occupied(x, y, w, 10, zone);
-      // Fixed high-bay equipment serves the two ground level faces.
-      for (let i = 0; i < w; i++)
-        for (let j = 0; j < 10; j++) {
+    // Two back-to-back faces, then a two-metre through aisle. Every
+    // position has its own adjacent approach on the same row.
+    for (let i = 0; i < w; i += 4) {
+      occupied(x + i, y, 2, 10, zone);
+      for (let j = 0; j < 10; j++)
+        for (const side of [0, 1]) {
           slots.push({
             zone,
             type,
-            x: x + i,
+            x: x + i + side,
             y: y + j,
-            accessX: x + i,
-            accessY: y + (j < 5 ? -1 : 10),
+            accessX: x + i + (side ? 2 : -1),
+            accessY: y + j,
           });
         }
-    } else {
-      for (let i = 0; i < w; i += 4) {
-        occupied(x + i, y, 2, 10, zone);
-        for (let j = 0; j < 10; j++)
-          for (const side of [0, 1]) {
-            slots.push({
-              zone,
-              type,
-              x: x + i + side,
-              y: y + j,
-              accessX: x + i + (side ? 2 : -1),
-              accessY: y + j,
-            });
-          }
-      }
     }
   }
-// Four staffed positions. Each has three local and three remote waiting
-// bays per side. The old R9 and R12 work areas serve only as buffers.
-export const operatorY = 57.2;
+// South to north: AMR drop, operator and bench, twin AGV pickups.
+// Keep endpoint rows separate from the east-west traffic lanes.
+export const operatorY = 54;
+const south = operatorY - 1,
+  north = operatorY + 1;
 export const islands = [
   { zone: "R10", x: 31, end: 59 },
-  { zone: "R11", x: 61, end: 89 },
+  { zone: "R11", x: 63, end: 89 },
 ];
 export const buffers = [
   { zone: "R9", x: 10 },
@@ -142,37 +130,29 @@ for (const [i, x] of [38, 51, 68, 81].entries()) {
     id,
     zone,
     x,
-    drop: port(id + "-IN", x - 2, 50, "PM", "drop"),
-    collect: port(id + "-OUT", x + 2, 50, "PM", "collect"),
-    pickup: port(id + "-G", x, 58, "G", "pickup"),
+    drop: port(id + "-IN", x, south, "PM", "drop"),
+    collect: port(id + "-OUT", x + 2, south, "PM", "collect"),
+    pickups: [
+      port(id + "-G1", x, north, "G", "pickup"),
+      port(id + "-G2", x + 1, north, "G", "pickup"),
+    ],
     amrWait: [],
     agvWait: [],
   };
   const bay = buffers[side].x + (i % 2) * 6;
   for (const [j, u] of [x - 5, x - 4, x + 4, bay, bay + 2, bay + 4].entries()) {
-    desk.amrWait.push(port(id + "-A" + (j + 1), u, 50, "PM", "amrWait"));
-    desk.agvWait.push(port(id + "-G" + (j + 1), u, 58, "G", "agvWait"));
+    desk.amrWait.push(port(id + "-A" + (j + 1), u, south, "PM", "amrWait"));
+    desk.agvWait.push(port(id + "-Q" + (j + 1), u, north, "G", "agvWait"));
   }
   desks.push(desk);
 }
-for (const { zone, x } of buffers) {
-  for (const y of [51, 57]) occupied(x, y, 11, 1, zone);
-}
-// The operator area is fenced off. Leave the side pocket at (61–62,54) open.
-for (const { zone, x, end } of islands) {
-  for (let y = 50; y <= 58; y++) {
-    let start = x;
-    for (let u = x; u <= end; u++) {
-      const skip =
-        portByCell.has(cell(u, y)) || (y === 54 && u >= 61 && u <= 62);
-      if (skip || u === end) {
-        if (start < u) occupied(start, y, u - start, 1, zone);
-        start = u + 1;
-      }
-    }
-  }
-}
+for (const { zone, x } of buffers) occupied(x, operatorY, 11, 1, zone);
+for (const { zone, x, end } of islands)
+  occupied(x, operatorY, end - x, 1, zone);
+// Keep the central passing pocket and the single-lane S2/S4 approach.
 occupied(59, 50, 1, 9, "guard");
+occupied(61, 50, 2, 4, "guard");
+occupied(61, 55, 2, 4, "guard");
 for (const [i, x] of [10, 37, 73, 100].entries()) {
   occupied(x, 45, 10, 1, "emptyStorage");
   for (let j = 0; j < 10; j++) {

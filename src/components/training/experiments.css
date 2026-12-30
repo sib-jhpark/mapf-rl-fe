@@ -1,0 +1,304 @@
+.mx-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mx-viewport {
+  min-height: 0;
+  flex: 1;
+}
+.mx {
+  --line: color-mix(in srgb, currentColor 15%, transparent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  background: var(--apple-surface, #fff);
+  color: var(--apple-label, #162a40);
+  border-top: 1px solid var(--line);
+}
+.mx-name {
+  grid-area: sources;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 28vw;
+}
+.mx-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.mx-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.amr-hud .mx-actions button {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--paper);
+  font-weight: 600;
+  min-height: 38px;
+  gap: 6px;
+}
+.amr-hud .mx-actions button.mx-map-action {
+  color: var(--gold);
+  background: var(--selected);
+  border-color: color-mix(in srgb, var(--gold) 22%, transparent);
+}
+@media (max-width: 1000px) {
+  .mx-actions button:first-child:not(.mx-map-action) span {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .mx-actions button span {
+    display: none;
+  }
+  .mx-actions {
+    gap: 3px;
+  }
+  .amr-hud .mx-actions button {
+    padding-inline: 6px;
+    min-width: 32px;
+  }
+}
+@container control-map (max-width: 511px) {
+  .mx-name {
+    max-width: 100%;
+    text-align: center;
+  }
+}
+.mx-body,
+.mx-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  overflow: auto;
+}
+.mx-body {
+  border-top: 1px solid var(--line);
+  padding: 14px 0 2px;
+  min-height: 0;
+}
+.mx-heading {
+  flex: none;
+}
+.mx-heading strong {
+  overflow-wrap: anywhere;
+}
+.mx-body > * {
+  flex-shrink: 0;
+}
+.mx button,
+.mx select,
+.mx input:not([type="checkbox"], .training-input) {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 9px;
+  min-height: 30px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  color: inherit;
+}
+.mx option {
+  color: #122337;
+  background: white;
+}
+.mx button,
+.mx summary,
+.mx label {
+  cursor: pointer;
+  font-weight: 600;
+}
+.mx button:hover:not(:disabled) {
+  border-color: #0d97b7;
+}
+.mx button.primary,
+.mx button[aria-pressed="true"] {
+  color: white;
+  background: #07697e;
+  border-color: #07697e;
+}
+.mx button.mx-map-action {
+  color: color-mix(in srgb, var(--apple-blue) 75%, var(--apple-text-primary));
+  background: var(--apple-blue-light);
+  border-color: color-mix(in srgb, var(--apple-blue) 22%, transparent);
+}
+.mx button.mx-map-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--apple-blue) 13%, var(--apple-surface));
+  border-color: color-mix(in srgb, var(--apple-blue) 48%, transparent);
+}
+.mx button.mx-map-action:focus-visible {
+  outline: 2px solid var(--apple-blue);
+  outline-offset: 2px;
+}
+.mx button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mx input[type="number"]:not(.training-input) {
+  width: 82px;
+}
+.mx input[type="checkbox"] {
+  accent-color: #087b87;
+  margin-right: 5px;
+  vertical-align: middle;
+}
+.mx table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  text-align: right;
+}
+.mx td,
+.mx th {
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.mx th:first-child,
+.mx td:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+.mx th {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.mx [role="alert"] {
+  color: #cf532c;
+  font-weight: 600;
+}
+.mx small {
+  font-size: 11px;
+  opacity: 0.83;
+}
+.mx-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
+  gap: 10px;
+}
+.mx-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+  gap: 8px;
+}
+.mx article,
+.mx-methods > div {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  min-width: 0;
+}
+.mx-methods > div {
+  padding: 6px 8px;
+  gap: 6px;
+}
+.mx-methods small:empty {
+  display: none;
+}
+.mx-methods button {
+  margin-left: auto;
+}
+.mx-dialog {
+  width: min(96vw, 1180px);
+  max-height: 92dvh;
+  margin: auto;
+  color: var(--apple-label, #162a40);
+  border-radius: 16px;
+  background: var(--apple-surface, #fff);
+}
+.mx-experiment {
+  width: min(calc(100vw - 28px), var(--experiment-width, 410px));
+  max-height: min(80dvh, 720px);
+}
+.mx-experiment:has([aria-pressed]) {
+  --experiment-width: 620px;
+}
+.mx-experiment:has(.mx-methods) {
+  --experiment-width: 792px;
+}
+.mx-experiment:has(table) {
+  --experiment-width: 920px;
+}
+.mx-experiment select {
+  max-width: 100%;
+}
+.mx-dialog:not([open]) {
+  display: none;
+}
+.mx-dialog::backdrop {
+  background: #071c32a6;
+}
+.mx-dialog .mx-pick {
+  width: 100%;
+  display: grid;
+  text-align: left;
+  gap: 6px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+.mx-pick canvas {
+  width: 100%;
+  height: 140px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #e3ebf4;
+}
+.mx-scroll {
+  overflow: auto;
+  min-height: 160px;
+  background: #d9e1ea;
+  overscroll-behavior: contain;
+  border-radius: 8px;
+}
+.mx-scroll canvas {
+  max-width: none;
+  cursor: crosshair;
+  touch-action: none;
+  margin: auto;
+}
+.dark .mx {
+  background: #172334;
+  color: #e5ecf4;
+}
+.map-training {
+  overflow-wrap: anywhere;
+}
+.map-options label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.map-options input[type="checkbox"] {
+  margin: 0;
+  accent-color: var(--apple-blue);
+}
+.order-preview {
+  background: var(--apple-subtle, #8080800d);
+  border-radius: 10px;
+  padding: 9px 10px;
+}
+.rail-training .experiment-links button {
+  padding: 0;
+  background: var(--soft);
+  color: var(--gold);
+  font-weight: 600;
+}
+
+@media (min-width: 620px) {
+  .mx-experiment .map-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .mx-experiment .map-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

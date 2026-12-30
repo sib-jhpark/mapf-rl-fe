@@ -34,8 +34,8 @@ export const OfflineBaselines = memo(function OfflineBaselines({
         </h2>
         <p className="mt-1.5 leading-relaxed text-[#636369] dark:text-[#A1A1A6]">
           {ko
-            ? "아래 비교는 웹 학습과 별개로 Core CLI에서 실행합니다."
-            : "Run these benchmarks against MBRL separately in the Core CLI. Starting web training does not run them."}
+            ? "하단 맵 선택 후 알고리즘 비교에서 실행하세요. 공통 학습은 별도 실험입니다."
+            : "Choose a map below to run these comparisons separately from common training."}
         </p>
       </div>
       <div className="grid gap-3">

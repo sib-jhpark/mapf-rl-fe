@@ -98,9 +98,9 @@ export function PlanNodeInspector({
       name = {
         inbound: text("입고점", "Receiving"),
         outbound: text("출하점", "Dispatch"),
-        drop: text("운반구 반입", "Carrier drop"),
+        drop: text("팔레트·박스 반입", "Carrier drop"),
         collect: text("운반구 회수", "Carrier return"),
-        pickup: text("박스 인수", "Box pickup"),
+        pickup: text("AGV 인수", "AGV pickup"),
         amrWait: text("AMR 대기", "AMR queue"),
         agvWait: text("AGV 대기", "AGV queue"),
         chargeWait: text("충전 대기", "Charge queue"),
@@ -118,8 +118,11 @@ export function PlanNodeInspector({
         " · " +
         text("통과 금지", "Endpoint only");
     } else if (type === "workstation") {
-      name = text("박스 인계", "Box handoff");
-      detail = text("작업자 2명 · 진입 금지", "2 operators · Restricted");
+      name = text("바코드 스캔 · 상차", "Scan and load");
+      detail = text(
+        "작업자당 인수점 2개 · 진입 금지",
+        "2 bays per operator · Restricted",
+      );
     } else if (type === "charger" && node.model && node.model !== "PM") {
       const slot = frame.services.findIndex((s) => s?.name === node.zone);
       name =

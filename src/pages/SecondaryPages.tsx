@@ -1,4 +1,4 @@
-import { TrainingPanel } from "../components/training/TrainingPanel.tsx";
+import { Experiments } from "../components/training/Experiments.tsx";
 import React, { useState } from "react";
 import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
@@ -355,7 +355,7 @@ export const ScenariosPage: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 3. PoliciesPage: local policy training                                      */
 /* -------------------------------------------------------------------------- */
-export const PoliciesPage: React.FC = () => <TrainingPanel />;
+export const PoliciesPage: React.FC = () => <Experiments />;
 
 /* -------------------------------------------------------------------------- */
 /* 4. EventsPage: Persistent Incident Center & Safety Audit Logs              */

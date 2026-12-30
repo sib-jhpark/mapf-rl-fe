@@ -24,10 +24,10 @@ type Visit = { name: string; action: Action; start: number; end: number };
 type Pose = Trajectory["frames"][number][number];
 type Handoff = { drop: Visit; pickup: Visit; collect: Visit; kind: 2 | 3 };
 type Clip = Trajectory & { visits: Visit[][]; handoffs: Handoff[] };
-type Carton = { x: number; y: number; height: number };
+type Carton = { scanning?: boolean; x: number; y: number; height: number };
 const work: Record<string, Leg[]> = {
   P010: [
-    [[23, 43], "pick"],
+    [[21, 40], "pick"],
     ["R10a-IN", "place"],
   ],
   M020: [
@@ -39,23 +39,23 @@ const work: Record<string, Leg[]> = {
     ["R11a-IN", "place"],
   ],
   P015: [
-    [[96, 43], "pick"],
+    [[98, 40], "pick"],
     ["R11b-IN", "place"],
   ],
   G009: [
-    ["R10a-G", "pick"],
+    ["R10a-G1", "pick"],
     ["O1b", "place"],
   ],
   G017: [
-    ["R10b-G", "pick"],
+    ["R10b-G2", "pick"],
     ["O2b", "place"],
   ],
   G021: [
-    ["R11a-G", "pick"],
+    ["R11a-G1", "pick"],
     ["O3a", "place"],
   ],
   G029: [
-    ["R11b-G", "pick"],
+    ["R11b-G2", "pick"],
     ["O4a", "place"],
   ],
   P005: [
@@ -76,19 +76,19 @@ const work: Record<string, Leg[]> = {
   ],
   P001: [
     ["I1a", "pick"],
-    [[9, 17], "place"],
+    [[9, 21], "place"],
   ],
   P006: [
     ["I1b", "pick"],
-    [[21, 17], "place"],
+    [[21, 21], "place"],
   ],
   P011: [
     ["I4a", "pick"],
-    [[99, 17], "place"],
+    [[99, 21], "place"],
   ],
   P016: [
     ["I4b", "pick"],
-    [[111, 17], "place"],
+    [[111, 21], "place"],
   ],
   M006: [
     ["I2a", "pick"],
@@ -125,21 +125,25 @@ const offsets: Record<string, number> = {
   M020: 10,
   M025: 20,
   P015: 0,
-  G009: 340,
+  G009: 422,
   G017: 316,
   G021: 310,
   G029: 380,
-  P005: 180,
+  P005: 230,
   M010: 320,
   M035: 377,
-  P020: 258,
+  P020: 360,
+  M005: 197,
   M015: 720,
   G025: 100,
-  G011: 119,
+  G011: 105,
   G012: 64,
   G016: 196,
-  G022: 274,
+  G018: 305,
+  G022: 238,
+  G030: 207,
   G032: 350,
+  G034: 162,
 };
 const period = 1400;
 const homes = new Set(starts.map((r) => cell(r.x, r.y)));
@@ -243,9 +247,11 @@ export function fulfillmentPreview(): Clip {
   });
   const handoffs = desks.map((d): Handoff => {
     const from = scheduled.get(d.drop)!;
+    const pickup = d.pickups.map((name) => scheduled.get(name)).find(Boolean);
+    if (!pickup) throw Error("Missing AGV pickup at " + d.id);
     return {
       drop: from.visit,
-      pickup: scheduled.get(d.pickup)!.visit,
+      pickup: pickup.visit,
       collect: scheduled.get(d.collect)!.visit,
       kind: starts[from.slot].type === "P" ? 3 : 2,
     };
@@ -276,7 +282,7 @@ function progress(t: number, start: number, end: number) {
 // The same position drives the worker's hands, the plan and the 3D carton.
 export function handPose(reach: number) {
   return {
-    y: operatorY + 0.49 + (58 - operatorY - 0.49) * reach,
+    y: operatorY + 0.49 + 0.51 * reach,
     height: 0.98 + (rollerHeight - 0.98) * reach,
   };
 }
@@ -291,25 +297,40 @@ export function fulfillmentFrame(c: Clip, frame: TrainingFrame) {
   const emptyCarriers = new Set<number>();
   const reaches = c.handoffs.map(({ drop, pickup, collect, kind }, i) => {
     const { x } = desks[i];
-    // An unowned empty carrier stays visible on the recessed return lane.
+    const inbound = ports[drop.name],
+      outbound = ports[pickup.name];
+    // The carrier stays behind the worker until loading is complete.
     if (t >= drop.end && t < collect.start) {
-      const start = drop.end + 20,
-        end = collect.start - 20;
-      const across = progress(t, start + 15, end - 15);
-      const inset = progress(t, start, start + 15) - progress(t, end - 15, end);
-      cargo.push([kind, x - 2 + 4 * across, 50 + inset, Math.PI / 2, 0, -1, 0]);
+      const returned = progress(
+        t,
+        pickup.end,
+        Math.min(pickup.end + 25, collect.start - 1),
+      );
+      cargo.push([
+        kind,
+        x + (ports[collect.name].x - x) * returned,
+        inbound.y,
+        Math.PI / 2,
+        0,
+        -1,
+        0,
+      ]);
     }
-    const lowered = progress(t, pickup.start + 2, pickup.start + 17);
+    const scanned = pickup.start + 8;
+    const lowered = progress(t, scanned, pickup.start + 17);
     const reach = lowered - progress(t, pickup.start + 17, pickup.end);
     if (t >= drop.end && t < pickup.end) {
-      // A sealed carton travels from the AMR side to the operator's table.
-      const hands = handPose(lowered);
-      const towards = progress(t, drop.end, drop.end + 51);
-      const across = progress(t, drop.end + 51, pickup.start);
+      const ready = progress(t, drop.end, drop.end + 25);
+      // Move to the adjacent workbench, scan only with the AGV present,
+      // then lower the box onto the assigned pickup bay.
       parcels.push({
-        x: x - 2 + 2 * across,
-        y: 52 + (operatorY - 52) * towards + (hands.y - operatorY) * across,
-        height: hands.height,
+        x: x + ready + (outbound.x - x - 1) * lowered,
+        y:
+          inbound.y +
+          (operatorY - inbound.y) * ready +
+          (outbound.y - operatorY) * lowered,
+        height: handPose(lowered).height,
+        scanning: t >= pickup.start && t < scanned,
       });
     }
     return reach;
@@ -359,8 +380,8 @@ export function fulfillmentChapter(c: Clip, id: number) {
     6: "CH06",
     7: "O3a",
     9: "R10a-OUT",
-    10: "R10b-G",
-    11: "R11a-G",
+    10: "R10b-G2",
+    11: "R11a-G1",
   };
   for (const [slot, visits] of c.visits.entries()) {
     const stop = visits.find((v) => v.name === names[id]);

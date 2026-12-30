@@ -18,7 +18,7 @@ export const TrainingResults = memo(
     rows = [],
     ko,
   }: {
-    rows?: TrainingResult[];
+    rows?: (TrainingResult & { unverified?: string[] })[];
     ko: boolean;
   }) {
     const peak = Math.max(0, ...rows.map((row) => row.capa));
@@ -130,9 +130,21 @@ export const TrainingResults = memo(
                       {row.successes} / {row.cases}
                     </dd>
                     <dt>{ko ? "연쇄 양보" : "Chain"}</dt>
-                    <dd>{row.chains}</dd>
+                    <dd>
+                      {row.unverified?.includes("chain")
+                        ? ko
+                          ? "미검증"
+                          : "Unverified"
+                        : row.chains}
+                    </dd>
                     <dt>{ko ? "재양보" : "Re-yield"}</dt>
-                    <dd>{row.reyields}</dd>
+                    <dd>
+                      {row.unverified?.includes("reyield")
+                        ? ko
+                          ? "미검증"
+                          : "Unverified"
+                        : row.reyields}
+                    </dd>
                   </dl>
                 </details>
               ))}

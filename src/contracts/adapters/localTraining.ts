@@ -140,7 +140,7 @@ const utc = (s: string) =>
   Number.isFinite(Date.parse(s));
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-function validFrame(frame: TrainingFrame) {
+export function validFrame(frame: TrainingFrame, cellLimit = maxTrainingCells) {
   return (
     frame &&
     typeof frame.scene === "string" &&
@@ -148,7 +148,7 @@ function validFrame(frame: TrainingFrame) {
     validCount(frame.limit, 1) &&
     validCount(frame.tick, 0, frame.limit) &&
     Array.isArray(frame.free) &&
-    validCount(frame.free.length, 1, maxTrainingCells) &&
+    validCount(frame.free.length, 1, cellLimit) &&
     frame.free.every(point) &&
     Array.isArray(frame.robots) &&
     validCount(frame.robots.length, 1, maxTrainingRobots) &&
@@ -285,6 +285,7 @@ export interface Trajectory {
 export function adaptTrajectory(
   value: unknown,
   kind: Trajectory["kind"],
+  experiment = false,
 ): Trajectory {
   const c = value as Trajectory;
   const n = c?.frames?.[0]?.length;
@@ -340,11 +341,11 @@ export function adaptTrajectory(
     c.tickMs !== 100 ||
     !validCount(c.periodTicks, 1, 3000) ||
     !Array.isArray(c.free) ||
-    !validCount(c.free.length, 1, maxTrainingCells) ||
+    !validCount(c.free.length, 1, experiment ? 65536 : maxTrainingCells) ||
     !c.free.every(point) ||
     !Array.isArray(c.frames) ||
     c.frames.length !== c.periodTicks + (preview ? 0 : 1) ||
-    !validCount(n, 1, 30) ||
+    !validCount(n, 1, experiment ? 100 : 30) ||
     !c.frames.every(
       (f) =>
         Array.isArray(f) &&
