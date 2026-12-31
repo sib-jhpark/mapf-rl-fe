@@ -42,12 +42,92 @@ test("map connection loss blocks writes, allows reads and explicit switch recove
   assert.equal(calls.length, 0);
   await client.fetchOperationsSnapshot();
   assert.equal(calls[0].init.method, "GET");
-  await client.activateLocalMap(MAP_ID, 1);
+  await client.activateLocalMap(MAP_ID, 1, REQUEST_ID);
   assert.equal(calls[1].url, "https://core.example/api/v1/local-maps/activate");
+  assert.equal(JSON.parse(calls[1].init.body).requestId, REQUEST_ID);
 
   setLiveMapAvailable(true);
   await submit();
   assert.equal(calls[2].url, "https://core.example/api/v1/queue/tasks");
+});
+
+test("empty and HTML error responses preserve HTTP status and retry policy", async (t) => {
+  const client = new CoreApiClient("", () => "csrf-token");
+  t.mock.method(globalThis, "fetch", async (_, init) =>
+    init.method === "GET"
+      ? new Response(null, { status: 404 })
+      : new Response("<html>conflict</html>", { status: 409 }),
+  );
+  assert.equal(await client.fetchLocalMaps(), null);
+  await assert.rejects(
+    client.activateLocalMap(MAP_ID, 1, REQUEST_ID),
+    (error) =>
+      error instanceof ProblemError &&
+      error.problem.status === 409 &&
+      error.problem.requestId === REQUEST_ID &&
+      !error.problem.retryable,
+  );
+});
+
+test("a cancelled mutation never sends a request", async (t) => {
+  const client = new CoreApiClient("", () => "csrf-token");
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({}),
+  );
+  await assert.rejects(
+    client.createOrder(
+      { mapId: MAP_ID, mapRevision: 1, assignments: [] },
+      { requestId: REQUEST_ID, signal: AbortSignal.abort() },
+    ),
+    { name: "AbortError" },
+  );
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("lost connections and truncated success responses leave the outcome uncertain", async (t) => {
+  const client = new CoreApiClient("", () => "csrf-token");
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (++calls === 1) throw new TypeError("connection lost");
+    return new Response("{", { status: 202 });
+  });
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(
+      client.createOrder(
+        { mapId: MAP_ID, mapRevision: 1, assignments: [] },
+        { requestId: REQUEST_ID },
+      ),
+      (error) =>
+        error instanceof ProblemError &&
+        error.problem.code === "MUTATION_OUTCOME_UNCERTAIN" &&
+        error.problem.requestId === REQUEST_ID,
+    );
+  }
+});
+
+test("a mutation remains uncertain when only the headers arrive before timeout", async (t) => {
+  const client = new CoreApiClient("", () => "csrf-token");
+  t.mock.method(globalThis, "fetch", async (_, { signal }) => ({
+    ok: true,
+    json: () =>
+      new Promise((resolve, reject) => {
+        const late = setTimeout(() => resolve({}), 500);
+        signal.addEventListener("abort", () => {
+          clearTimeout(late);
+          reject(signal.reason);
+        });
+      }),
+  }));
+  await assert.rejects(
+    client.createOrder(
+      { mapId: MAP_ID, mapRevision: 1, assignments: [] },
+      { requestId: REQUEST_ID, timeoutMs: 10 },
+    ),
+    (error) =>
+      error instanceof ProblemError &&
+      error.problem.code === "MUTATION_TIMEOUT_UNCERTAIN" &&
+      error.problem.requestId === REQUEST_ID,
+  );
 });
 
 test("createOrder sends the Core body contract and CSRF token", async (t) => {

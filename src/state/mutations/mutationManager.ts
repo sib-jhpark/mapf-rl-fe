@@ -8,7 +8,6 @@ import type {
   PendingMutation,
   MutationOperation,
   MutationOutcome,
-  CreateOrderRequest,
   CancelOrderRequest,
   ReassignOrderRequest,
   InstantActionRequest,
@@ -22,6 +21,10 @@ import {
 } from "../../contracts/adapters/problem.ts";
 
 export type MutationListener = (mutations: PendingMutation[]) => void;
+
+function isPending(mutation: PendingMutation): boolean {
+  return mutation.state === "submitting" || mutation.state === "uncertain";
+}
 
 export class MutationManager {
   private mapGeneration: number | null = null;
@@ -80,13 +83,6 @@ export class MutationManager {
       targetEntityId,
     });
 
-    // Double-click check: if same operation & payload is currently SUBMITTING, block it
-    if (!forcedRequestId && this.inFlightDigests.has(payloadDigest)) {
-      throw new Error(
-        `Duplicate mutation in-flight: ${operation} is already submitting. Please wait.`,
-      );
-    }
-
     const requestId = forcedRequestId || generateUuidV4();
     const existing = this.mutations.get(requestId);
     if (
@@ -94,6 +90,17 @@ export class MutationManager {
       (!existing || existing.mapGeneration !== this.mapGeneration)
     ) {
       throw new Error("맵이 변경되어 이전 요청을 재시도할 수 없습니다.");
+    }
+    if (existing) {
+      if (
+        existing.state !== "uncertain" ||
+        existing.payloadDigest !== payloadDigest
+      )
+        throw new Error("Only the same uncertain request can be retried.");
+    } else if (this.inFlightDigests.has(payloadDigest)) {
+      throw new Error(
+        `Duplicate mutation in-flight: ${operation} is awaiting confirmation.`,
+      );
     }
 
     const mutation: PendingMutation<TPayload> = {
@@ -126,7 +133,9 @@ export class MutationManager {
     outcome?: MutationOutcome,
   ): PendingMutation | undefined {
     const mutation = this.mutations.get(requestId);
-    if (!mutation) return undefined;
+    // A snapshot can settle this request before HTTP returns. Its payload
+    // lock may already belong to a subsequent, identical order.
+    if (!mutation || !isPending(mutation)) return mutation;
 
     mutation.state = "confirmed";
     mutation.outcome = outcome || { status: "CONFIRMED" };
@@ -146,7 +155,7 @@ export class MutationManager {
     reason: string = "Request timed out or connection dropped before server confirmed outcome.",
   ): PendingMutation | undefined {
     const mutation = this.mutations.get(requestId);
-    if (!mutation) return undefined;
+    if (!mutation || !isPending(mutation)) return mutation;
 
     const problem: NormalizedProblem = {
       type: "urn:mapf-rl:problem:uncertain-mutation",
@@ -163,26 +172,31 @@ export class MutationManager {
     mutation.state = "uncertain";
     mutation.error = problem;
 
-    this.inFlightDigests.delete(mutation.payloadDigest);
     this.notify();
     return mutation;
   }
 
   /**
-   * Rejects a mutation due to validation, permission, or conflict error.
+   * An authoritative snapshot may have confirmed the mutation before HTTP completed.
    */
-  rejectMutation(
+  handleFailure(
     requestId: string,
     error: unknown,
   ): PendingMutation | undefined {
     const mutation = this.mutations.get(requestId);
-    if (!mutation) return undefined;
+    if (!mutation || !isPending(mutation)) return mutation;
 
     const problem = normalizeProblem(error);
-    mutation.state = "rejected";
+    // A bare proxy error can arrive after Core committed the command.
+    const uncertain =
+      problem.code === "MUTATION_TIMEOUT_UNCERTAIN" ||
+      problem.code === "MUTATION_OUTCOME_UNCERTAIN" ||
+      (problem.code === `HTTP_${problem.status}` &&
+        [500, 502, 503, 504].includes(problem.status));
+    mutation.state = uncertain ? "uncertain" : "rejected";
     mutation.error = problem;
 
-    this.inFlightDigests.delete(mutation.payloadDigest);
+    if (!uncertain) this.inFlightDigests.delete(mutation.payloadDigest);
     this.notify();
     return mutation;
   }
@@ -192,8 +206,7 @@ export class MutationManager {
    */
   dismissMutation(requestId: string): void {
     const mutation = this.mutations.get(requestId);
-    if (mutation) {
-      this.inFlightDigests.delete(mutation.payloadDigest);
+    if (mutation && !isPending(mutation)) {
       this.mutations.delete(requestId);
       this.notify();
     }
@@ -206,7 +219,7 @@ export class MutationManager {
     let changed = false;
 
     for (const [requestId, mut] of this.mutations.entries()) {
-      if (mut.state !== "uncertain" && mut.state !== "submitting") continue;
+      if (!isPending(mut)) continue;
 
       if (mut.operation === "CREATE_ORDER") {
         const queued = snapshot.queueTasks?.find(
@@ -224,25 +237,8 @@ export class MutationManager {
           changed = true;
           continue;
         }
-        const payload = mut.payload as unknown as CreateOrderRequest;
-        // Check if an order with matching assignments exists
-        const matched = snapshot.orders.find((o) => {
-          if (!payload.assignments?.length || !o.assignments?.length)
-            return false;
-          if (o.requestId) return o.requestId === mut.requestId;
-          if (
-            payload.assignments.some((assignment) => assignment.arrivalAction)
-          )
-            return false;
-          const firstAssign = payload.assignments[0];
-          return o.assignments.some(
-            (a) =>
-              a.goalColumn === firstAssign.goalColumn &&
-              a.goalRow === firstAssign.goalRow &&
-              a.arrivalAction === firstAssign.arrivalAction &&
-              (!firstAssign.robotId || a.robotId === firstAssign.robotId),
-          );
-        });
+        // Repeated deliveries to the same goal are distinct operator requests.
+        const matched = snapshot.orders.find((o) => o.requestId === requestId);
 
         if (matched) {
           mut.state = "confirmed";

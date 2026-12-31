@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MutationManager } from "../src/state/mutations/mutationManager.ts";
+import {
+  ProblemError,
+  normalizeProblem,
+} from "../src/contracts/adapters/problem.ts";
 import { generateUuidV4, computePayloadDigest } from "../src/utils/ids/ids.ts";
 import { adaptOperationsSnapshot } from "../src/contracts/adapters/snapshotAdapter.ts";
 import { CANONICAL_OPERATIONS_SNAPSHOT_FIXTURE } from "../src/contracts/fixtures/canonical.ts";
@@ -88,6 +92,19 @@ test("Idempotent Retry: retrying an uncertain mutation retains the exact same re
   // Mark uncertain
   manager.markUncertain(initialRequestId, "Connection lost");
   assert.equal(manager.get(initialRequestId)?.state, "uncertain");
+  assert.throws(
+    () => manager.startMutation("CREATE_ORDER", payload),
+    /Duplicate/,
+  );
+  assert.throws(() =>
+    manager.startMutation(
+      "CREATE_ORDER",
+      { ...payload, assignments: [] },
+      undefined,
+      undefined,
+      initialRequestId,
+    ),
+  );
 
   // Retry with forced/same requestId
   const retryMut = manager.startMutation(
@@ -105,6 +122,97 @@ test("Idempotent Retry: retrying an uncertain mutation retains the exact same re
   );
   assert.equal(retryMut.attemptCount, 2);
   assert.equal(retryMut.state, "submitting");
+  assert.throws(() =>
+    manager.startMutation(
+      "CREATE_ORDER",
+      payload,
+      undefined,
+      undefined,
+      initialRequestId,
+    ),
+  );
+});
+
+test("the same destination cannot confirm an unrelated request or undo an authoritative receipt", () => {
+  const manager = new MutationManager();
+  const snapshot = adaptOperationsSnapshot(
+    CANONICAL_OPERATIONS_SNAPSHOT_FIXTURE,
+  );
+  const order = { ...snapshot.orders[0], requestId: undefined };
+  const payload = { mapId: order.mapId, assignments: order.assignments };
+  const { requestId } = manager.startMutation("CREATE_ORDER", payload);
+  const lost = new ProblemError(
+    normalizeProblem({ status: 503, code: "MUTATION_OUTCOME_UNCERTAIN" }),
+  );
+  manager.handleFailure(requestId, lost);
+  manager.reconcileWithSnapshot({ ...snapshot, orders: [order] });
+  assert.equal(manager.get(requestId).state, "uncertain");
+  manager.reconcileWithSnapshot({
+    ...snapshot,
+    orders: [{ ...order, requestId }],
+  });
+  manager.handleFailure(requestId, lost);
+  manager.markUncertain(requestId);
+  assert.equal(manager.get(requestId).state, "confirmed");
+  assert.equal(manager.get(requestId).outcome.entityId, order.id);
+});
+
+test("late HTTP success and dismissal cannot unlock a newer identical order", () => {
+  const manager = new MutationManager();
+  const payload = { mapId: "warehouse", assignments: [] };
+  const { requestId } = manager.startMutation("CREATE_ORDER", payload);
+  manager.reconcileWithSnapshot({
+    queueTasks: [{ requestId, taskId: "accepted", entityVersion: 1 }],
+    orders: [],
+  });
+  const next = manager.startMutation("CREATE_ORDER", payload);
+  manager.confirmMutation(requestId);
+  assert.equal(manager.get(requestId).outcome.entityId, "accepted");
+  manager.dismissMutation(requestId);
+  manager.dismissMutation(next.requestId);
+  assert.equal(manager.get(requestId), undefined);
+  assert.equal(manager.get(next.requestId).state, "submitting");
+  assert.throws(
+    () => manager.startMutation("CREATE_ORDER", payload),
+    /Duplicate/,
+  );
+});
+
+test("a bare gateway failure preserves the request until Core confirms its outcome", () => {
+  for (const status of [500, 502, 503, 504]) {
+    const manager = new MutationManager();
+    const payload = { mapId: "warehouse", assignments: [] };
+    const { requestId } = manager.startMutation("CREATE_ORDER", payload);
+    const error = new ProblemError(normalizeProblem({}, status));
+    manager.handleFailure(requestId, error);
+    const current = manager.get(requestId);
+    assert.equal(current.state, "uncertain");
+    assert.equal(current.error.status, status);
+    assert.throws(
+      () => manager.startMutation("CREATE_ORDER", payload),
+      /Duplicate/,
+    );
+    manager.reconcileWithSnapshot({
+      queueTasks: [{ requestId, taskId: "accepted", entityVersion: 1 }],
+      orders: [],
+    });
+    assert.equal(manager.get(requestId).state, "confirmed");
+  }
+});
+
+test("a server rejection retains the original error code, status and retry policy", () => {
+  const manager = new MutationManager();
+  const { requestId } = manager.startMutation("CANCEL_ORDER", {
+    orderId: "order-1",
+  });
+  const problem = normalizeProblem({
+    requestId,
+    status: 409,
+    code: "STALE_ORDER_VERSION",
+  });
+  manager.handleFailure(requestId, new ProblemError(problem));
+  assert.equal(manager.get(requestId).state, "rejected");
+  assert.deepEqual(manager.get(requestId).error, problem);
 });
 
 test("Reconnection Reconciliation: reconciles uncertain mutation against fresh authoritative snapshot", () => {

@@ -10,6 +10,7 @@ import {
 import { checkEdges } from "../../components/map/edges.ts";
 import type {
   LocalMapState,
+  LocalCatalogActivation,
   LocalEdgeApproval,
   LocalEdgeSnapshot,
 } from "../../contracts/local-map-control.generated.ts";
@@ -19,7 +20,10 @@ import type {
   SetMotionProfilesRequest,
 } from "../../contracts/provisioning.generated.ts";
 import type { CreateOrderInput } from "../../domain/mutation/types.ts";
-import { normalizeProblem } from "../../contracts/adapters/problem.ts";
+import {
+  normalizeProblem,
+  ProblemError,
+} from "../../contracts/adapters/problem.ts";
 import type { NormalizedProblem } from "../../contracts/adapters/problem.ts";
 import type {
   CancelOrderRequest,
@@ -43,18 +47,20 @@ import {
   adaptRobotRemovalOutcome,
 } from "../../contracts/adapters/provisioning.ts";
 
-export class ProblemError extends Error {
-  readonly problem: NormalizedProblem;
+export { ProblemError };
 
-  constructor(problem: NormalizedProblem) {
-    super(
-      problem.detail ||
-        problem.title ||
-        `Problem ${problem.code} (${problem.status})`,
-    );
-    this.name = "ProblemError";
-    this.problem = problem;
+async function readProblem(response: Response): Promise<NormalizedProblem> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (err) {
+    // Empty or non-JSON error bodies have already been consumed.
+    if (!(err instanceof SyntaxError)) throw err;
   }
+  return normalizeProblem(
+    body && typeof body === "object" ? body : {},
+    response.status,
+  );
 }
 
 export interface FetchSnapshotOptions {
@@ -241,7 +247,7 @@ export class CoreApiClient {
       data.rows.some(
         (row) =>
           typeof row !== "string" ||
-          !/^[.#]{1,256}$/.test(row) ||
+          !/^[.#RMHW^>v<]{1,256}$/.test(row) ||
           row.length !== data.rows[0].length,
       )
     )
@@ -274,11 +280,22 @@ export class CoreApiClient {
     );
   }
 
+  async activateCatalogMap(
+    command: LocalCatalogActivation,
+  ): Promise<LocalMapState> {
+    const result = await this.postMutation(
+      this.baseUrl + "/api/v1/local-maps/activate-version",
+      command,
+      { requestId: command.requestId, timeoutMs: 15000 },
+    );
+    return result.data as LocalMapState;
+  }
+
   async activateLocalMap(
     mapId: string,
     generation: number,
+    requestId: string = crypto.randomUUID(),
   ): Promise<LocalMapState> {
-    const requestId = crypto.randomUUID();
     const result = await this.postMutation(
       `${this.baseUrl}/api/v1/local-maps/activate`,
       { contractVersion: "1.0.0", requestId, mapId, generation },
@@ -322,15 +339,7 @@ export class CoreApiClient {
         return await response.json();
       }
 
-      let errorPayload: unknown;
-      try {
-        errorPayload = await response.json();
-      } catch {
-        errorPayload = await response.text();
-      }
-
-      const problem = normalizeProblem(errorPayload, response.status);
-      throw new ProblemError(problem);
+      throw new ProblemError(await readProblem(response));
     } catch (err: unknown) {
       if (err instanceof ProblemError) {
         throw err;
@@ -555,6 +564,7 @@ export class CoreApiClient {
       !isLiveMapAvailable() &&
       !url.startsWith(`${this.baseUrl}/api/v1/local-experiments/`) &&
       url !== `${this.baseUrl}/api/v1/local-maps/activate` &&
+      url !== `${this.baseUrl}/api/v1/local-maps/activate-version` &&
       url !== `${this.baseUrl}/api/v1/local-training/start` &&
       url !== `${this.baseUrl}/api/v1/local-training/stop`
     ) {
@@ -593,29 +603,25 @@ export class CoreApiClient {
       headers["X-Correlation-Id"] = options.correlationId;
     }
 
+    options.signal?.throwIfAborted();
+    const payload = JSON.stringify(body);
     const controller = new AbortController();
-    let timeoutId: any = null;
-
-    if (options.timeoutMs && options.timeoutMs > 0) {
-      timeoutId = setTimeout(() => {
-        controller.abort();
-      }, options.timeoutMs);
-    }
-
-    if (options.signal) {
-      options.signal.addEventListener("abort", () => controller.abort());
-    }
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, controller.signal])
+      : controller.signal;
+    const timeoutId =
+      options.timeoutMs && options.timeoutMs > 0
+        ? setTimeout(() => controller.abort(), options.timeoutMs)
+        : undefined;
 
     try {
       const response = await fetch(url, {
         method: "POST",
         headers,
-        body: JSON.stringify(body),
+        body: payload,
         credentials: "same-origin",
-        signal: controller.signal,
+        signal,
       });
-
-      if (timeoutId) clearTimeout(timeoutId);
 
       if (response.ok) {
         const data = await response.json();
@@ -633,19 +639,10 @@ export class CoreApiClient {
         };
       }
 
-      let errorPayload: unknown;
-      try {
-        errorPayload = await response.json();
-      } catch {
-        errorPayload = await response.text();
-      }
-
-      const problem = normalizeProblem(errorPayload, response.status);
+      const problem = await readProblem(response);
       problem.requestId = options.requestId;
       throw new ProblemError(problem);
     } catch (err: unknown) {
-      if (timeoutId) clearTimeout(timeoutId);
-
       if (err instanceof ProblemError) {
         throw err;
       }
@@ -664,9 +661,21 @@ export class CoreApiClient {
         );
         throw new ProblemError(timeoutProblem);
       }
-      const problem = normalizeProblem(err, 503);
-      problem.requestId = options.requestId;
-      throw new ProblemError(problem);
+      // A connection loss or truncated success response cannot prove that a
+      // submitted order was rejected. Preserve its request ID for recovery.
+      throw new ProblemError(
+        normalizeProblem({
+          status: 503,
+          code: "MUTATION_OUTCOME_UNCERTAIN",
+          title: "Mutation outcome unknown",
+          detail:
+            "The response was interrupted. Check the result before retrying.",
+          requestId: options.requestId,
+          retryable: true,
+        }),
+      );
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 }

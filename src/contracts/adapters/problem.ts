@@ -33,6 +33,20 @@ export interface NormalizedProblem {
   invalidFields?: InvalidFieldDetail[];
 }
 
+export class ProblemError extends Error {
+  readonly problem: NormalizedProblem;
+
+  constructor(problem: NormalizedProblem) {
+    super(
+      problem.detail ||
+        problem.title ||
+        `Problem ${problem.code} (${problem.status})`,
+    );
+    this.name = "ProblemError";
+    this.problem = problem;
+  }
+}
+
 /**
  * Categorizes the problem according to Section 7.4 of DESIGN.md.
  */
@@ -65,6 +79,7 @@ export function normalizeProblem(
   raw: unknown,
   fallbackStatus: number = 500,
 ): NormalizedProblem {
+  if (raw instanceof ProblemError) return raw.problem;
   if (raw && typeof raw === "object" && !(raw instanceof Error)) {
     const obj = raw as Record<string, unknown>;
 
@@ -104,7 +119,7 @@ export function normalizeProblem(
 
     const invalidFields = Array.isArray(obj.invalidFields)
       ? (obj.invalidFields as InvalidFieldDetail[]).filter(
-          (f) => typeof f.path === "string" && typeof f.code === "string",
+          (f) => typeof f?.path === "string" && typeof f.code === "string",
         )
       : undefined;
 
