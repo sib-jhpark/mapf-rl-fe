@@ -22,6 +22,7 @@ import {
 import { TrainingResults } from "./TrainingResults.tsx";
 import { TrainingPanel } from "./TrainingPanel.tsx";
 import { ExperimentEditor } from "./ExperimentEditor.tsx";
+import { CapaBenchmark, CapaTable } from "./CapaBenchmark.tsx";
 import { ExperimentResults } from "./ExperimentResults.tsx";
 import { ExperimentFields } from "./ExperimentFields.tsx";
 import {
@@ -64,6 +65,15 @@ export function Experiments() {
     if (open) dialog.current?.showModal();
     else dialog.current?.close();
   }, [open]);
+  const [samples, setSamples] = useState(10);
+  const [capaMethods, setCapaMethods] = useState(baselineIds);
+  const [capaPolicy, setCapaPolicy] = useState("");
+  function restoreBenchmark(c: Run["config"]) {
+    if (!c.capaSamples) return;
+    setSamples(c.capaSamples);
+    setCapaMethods(c.methods);
+    setCapaPolicy(c.policyRun ? c.policyRun + "/" + c.generation : "");
+  }
   const [tab, show] = useState(0);
   const [settings, setSettings] = useState(defaultSettings);
   const { robots, maxGenerations: gens, seed, seconds } = settings;
@@ -105,6 +115,7 @@ export function Experiments() {
     replay(undefined);
     inspect("");
     pick("");
+    setCapaPolicy("");
     fail("");
     places(undefined);
     expand(false);
@@ -146,7 +157,14 @@ export function Experiments() {
           inspect(a.run.runId);
           replay(undefined);
           setSettings(settingsFrom(a.run.config));
-          show(a.run.config.mode === "train" ? 0 : 1);
+          restoreBenchmark(a.run.config);
+          show(
+            a.run.config.capaSamples
+              ? 4
+              : a.run.config.mode === "train"
+                ? 0
+                : 1,
+          );
         }
         if (changed || previous?.status !== a.run?.status) reload((i) => i + 1);
         previous = a.run;
@@ -264,10 +282,24 @@ export function Experiments() {
     }),
     [frame, progress],
   );
-  async function launch(mode: "train" | "compare", list: string[]) {
+  async function launch(
+    mode: "train" | "compare",
+    list: string[],
+    benchmark?: { policy: string; force: boolean },
+  ) {
     if (!current || !preview || (mode === "train" ? trainDisabled : disabled))
       return;
-    const config = runConfig(current, settings, mode, list, policy);
+    const config = runConfig(
+      current,
+      settings,
+      mode,
+      list,
+      benchmark?.policy ?? policy,
+    );
+    if (benchmark) {
+      config.capaSamples = samples;
+      config.remeasure = benchmark.force;
+    }
     const prompt = [
       `${current.name} v${current.revision} · ${robots} AMR · ${seconds} s · seed ${seed}`,
       mode === "train"
@@ -275,6 +307,12 @@ export function Experiments() {
         : config.generation
           ? `MBRL G${config.generation}`
           : "",
+      benchmark &&
+        "CAPA × " +
+          samples +
+          (benchmark.force
+            ? t(" 재측정", " fresh")
+            : t(" · 저장값 재사용", " · reuse saved")),
       config.methods.map((m) => methods[m]).join(", "),
       t("자동 보충 · 시작 ", "Auto starts ") +
         preview.addedStarts +
@@ -293,10 +331,10 @@ export function Experiments() {
         ...config,
       });
       setActive({ available: true, busy: true, run: data.run });
-      expand(false);
+      if (!benchmark) expand(false);
       inspect(data.run.runId);
       replay(undefined);
-      show(mode === "train" ? 0 : 1);
+      show(benchmark ? 4 : mode === "train" ? 0 : 1);
     } catch (e) {
       fail(String(e));
     } finally {
@@ -450,8 +488,8 @@ export function Experiments() {
             ? experimentStatus(status, ko)
             : t("대기 중", "Idle");
   const tabs = ko
-    ? ["정책 학습", "알고리즘 비교", "결과 분석", "실행 이력"]
-    : ["Training", "Compare", "Results", "History"];
+    ? ["정책 학습", "알고리즘 비교", "결과 분석", "실행 이력", "CAPA 벤치마크"]
+    : ["Training", "Compare", "Results", "History", "CAPA benchmark"];
   const fields = (training: boolean) =>
     current && (
       <ExperimentFields
@@ -581,7 +619,7 @@ export function Experiments() {
             progress={mapProgress}
           >
             {trainingSettings(true)}
-            <section className="experiment-links grid grid-cols-3 gap-1">
+            <section className="experiment-links grid grid-cols-2 gap-1">
               {tabs.slice(1).map((label, i) => (
                 <button
                   key={label}
@@ -675,6 +713,31 @@ export function Experiments() {
                   ))}
                 </div>
                 {tab === 0 && trainingSettings(false)}
+                {tab === 4 && (
+                  <>
+                    {fields(false)}
+                    <CapaBenchmark
+                      key={key}
+                      ko={ko}
+                      map={current}
+                      settings={settings}
+                      samples={samples}
+                      setSamples={setSamples}
+                      selected={capaMethods}
+                      select={setCapaMethods}
+                      policy={capaPolicy}
+                      pick={setCapaPolicy}
+                      runs={runs}
+                      view={view}
+                      disabled={disabled}
+                      busy={busy || pending}
+                      revision={revision}
+                      launch={(ids, policy, force) =>
+                        launch("compare", ids, { policy, force })
+                      }
+                    />
+                  </>
+                )}
                 {tab === 1 && (
                   <>
                     {fields(false)}
@@ -772,14 +835,19 @@ export function Experiments() {
                     </div>
                   </>
                 )}
-                {(tab === 1 || tab === 2) && view && (
-                  <ExperimentResults
-                    run={view}
-                    ko={ko}
-                    runs={runs}
-                    play={play}
-                  />
+                {tab === 2 && view?.config.capaSamples != null && (
+                  <CapaTable ko={ko} run={view} />
                 )}
+                {(tab === 1 || tab === 2) &&
+                  view &&
+                  !view.config.capaSamples && (
+                    <ExperimentResults
+                      run={view}
+                      ko={ko}
+                      runs={runs}
+                      play={play}
+                    />
+                  )}
                 {tab === 2 && !view && (
                   <button onClick={() => show(3)}>
                     {t("이력에서 실행 선택", "Choose a run")}
@@ -803,9 +871,11 @@ export function Experiments() {
                       const c = r.config,
                         label = [
                           new Date(r.createdAt).toLocaleString(),
-                          c.mode === "train"
-                            ? t("학습", "Train")
-                            : t("비교", "Compare"),
+                          c.capaSamples
+                            ? "CAPA × " + c.capaSamples
+                            : c.mode === "train"
+                              ? t("학습", "Train")
+                              : t("비교", "Compare"),
                           c.ticks / ticksPerSecond + " s",
                           c.robots + " AMR",
                           "seed " + c.seed,
@@ -841,7 +911,14 @@ export function Experiments() {
                                     ? c.policyRun + "/" + c.generation
                                     : "",
                                 );
-                                show(c.mode === "train" ? 0 : 1);
+                                restoreBenchmark(c);
+                                show(
+                                  c.capaSamples
+                                    ? 4
+                                    : c.mode === "train"
+                                      ? 0
+                                      : 1,
+                                );
                               }}
                             >
                               {t("설정 복제", "Reuse")}

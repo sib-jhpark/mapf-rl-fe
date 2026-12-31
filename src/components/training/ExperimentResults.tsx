@@ -115,6 +115,7 @@ export function ExperimentResults({
   const trend = runs
     .filter(
       (r) =>
+        !r.config.capaSamples &&
         r.config.seed === run.config.seed &&
         r.config.ticks === run.config.ticks,
     )

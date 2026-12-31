@@ -35,6 +35,8 @@ export interface Run {
     ticks: number;
     methods: string[];
     fast: boolean;
+    capaSamples?: number;
+    remeasure?: boolean;
     policyRun?: string;
     generation?: number;
   };
@@ -70,6 +72,12 @@ export interface Run {
     method: string;
     status: string;
     error?: string;
+    minimum?: number;
+    maximum?: number;
+    stddev?: number;
+    validSamples?: number;
+    measuredAt?: string;
+    sourceRun?: string;
     capa?: number;
     success?: number;
     waitSeconds?: number;
@@ -81,6 +89,7 @@ export interface Run {
     reyields?: number;
     cases?: {
       case: string;
+      capa?: number;
       reason: string;
       decisionUs: Record<string, number>;
       replans: number;
