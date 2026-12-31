@@ -1,3 +1,4 @@
+import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
 import {
   useEffect,
   useLayoutEffect,
@@ -357,7 +358,14 @@ export function ObserverHud(props: HudProps) {
       close={() => setRail(false)}
     />
   );
-  const viewportTitle = ko ? "운영 관제 뷰포트" : "Operations Viewport";
+  const viewportTitle =
+    props.trainingSettings == null
+      ? ko
+        ? "기록 재생"
+        : "Replay"
+      : ko
+        ? "정책 실험"
+        : "Experiment";
   return (
     <div
       className="amr-hud control-hud font-sans text-xs font-medium tabular-nums"
@@ -371,6 +379,11 @@ export function ObserverHud(props: HudProps) {
       role="region"
       aria-label={ko ? "정책 모니터" : "Policy monitor"}
     >
+      {expanded && (
+        <div className="absolute right-2 bottom-14 z-50 rounded-lg bg-white/95 dark:bg-black/90 px-2 py-1 pointer-events-none">
+          <OperationsAlarms compact />
+        </div>
+      )}
       {!clean && (
         <div className="control-overview">
           <div
@@ -761,7 +774,11 @@ export function ObserverHud(props: HudProps) {
           ko={ko}
           frame={frame}
           clip={clip}
-          trainingOpen={rail && railTab === "training"}
+          trainingOpen={
+            props.trainingSettings == null
+              ? undefined
+              : rail && railTab === "training"
+          }
           openTraining={() => {
             setPanel(null);
             setRailTab("training");

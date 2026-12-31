@@ -5,7 +5,12 @@ import type {
   MotionWindow,
 } from "../../contracts/adapters/localTraining.ts";
 
-export type PlanLayers = { labels: boolean; goals: boolean; trails: boolean };
+export type PlanLayers = {
+  labels: boolean;
+  goals: boolean;
+  trails: boolean;
+  edges?: boolean;
+};
 export type PlanOptions = PlanLayers & {
   control: boolean;
   ko: boolean;
@@ -34,6 +39,15 @@ export class PlanCamera {
   private view?: WindowSize;
   private following = false;
   private manual = false;
+  snapshot() {
+    return { zoom: this.zoom, center: { ...this.center } };
+  }
+  restore(value: ReturnType<PlanCamera["snapshot"]>) {
+    this.center = { ...value.center };
+    this.zoom = value.zoom;
+    this.manual = true;
+    this.following = false;
+  }
   get scale() {
     return (this.view?.fit ?? 1) * this.zoom;
   }

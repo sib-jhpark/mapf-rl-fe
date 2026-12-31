@@ -1,15 +1,14 @@
-import { ChartColumn, Map as MapIcon, MonitorPlay, Square } from "lucide-react";
+import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
+import { ChartColumn, Map as MapIcon, MonitorPlay } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
 import { generateUuidV4 as uuid } from "../../utils/ids/ids.ts";
 import {
-  adaptTrajectory,
   isTrainingActive,
   validFrame,
   maxExperimentCells,
   type TrainingFrame,
   type TrainingProgress,
-  type Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { TrainingMap } from "./TrainingMap.tsx";
@@ -51,7 +50,15 @@ import {
 } from "./experimentMap.ts";
 import "./experiments.css";
 
-export function Experiments() {
+export function Experiments({
+  visible = true,
+  initialMap,
+  onRecording,
+}: {
+  visible?: boolean;
+  initialMap?: Saved;
+  onRecording: (run: Run, id: string) => void;
+}) {
   const ko = useAppConfig().language === "ko",
     t = (k: string, e: string) => (ko ? k : e);
   const [maps, setMaps] = useState<Saved[]>([]),
@@ -83,8 +90,7 @@ export function Experiments() {
   const [checked, check] = useState(baselineIds),
     [policy, pick] = useState("");
   const [runId, inspect] = useState(""),
-    [detail, see] = useState<Run>(),
-    [clip, replay] = useState<Trajectory>();
+    [detail, see] = useState<Run>();
   const [preview, places] = useState<Preview>(),
     [error, fail] = useState(""),
     [connection, offline] = useState(""),
@@ -103,16 +109,11 @@ export function Experiments() {
       ? detail
       : undefined;
   const progress = selected?.progress;
-  const playback = useRef<AbortController>();
-  useEffect(() => {
-    return () => playback.current?.abort();
-  }, [runId, key, busy]);
   const blocked = pending || busy || !active?.available || !!connection;
   function choose(m?: Saved) {
     select(m ? keyOf(m) : "");
     edit(false);
     show(0);
-    replay(undefined);
     inspect("");
     pick("");
     setCapaPolicy("");
@@ -120,6 +121,22 @@ export function Experiments() {
     places(undefined);
     expand(false);
   }
+  useEffect(() => {
+    if (initialMap) {
+      setMaps((items) => [
+        initialMap,
+        ...items.filter((m) => keyOf(m) !== keyOf(initialMap)),
+      ]);
+      choose(initialMap);
+      reload((v) => v + 1);
+    }
+  }, [initialMap]);
+  useEffect(() => {
+    if (!visible) {
+      expand(false);
+      edit(false);
+    }
+  }, [visible]);
   useEffect(() => {
     const c = new AbortController();
     Promise.all([
@@ -155,7 +172,6 @@ export function Experiments() {
         if (a.busy && a.run && changed) {
           select(keyOf(a.run.config));
           inspect(a.run.runId);
-          replay(undefined);
           setSettings(settingsFrom(a.run.config));
           restoreBenchmark(a.run.config);
           show(
@@ -222,6 +238,7 @@ export function Experiments() {
               requestId: uuid(),
               name: current.name,
               rows: current.rows,
+              edges: current.edges,
               robots,
               seed,
             },
@@ -333,7 +350,6 @@ export function Experiments() {
       setActive({ available: true, busy: true, run: data.run });
       if (!benchmark) expand(false);
       inspect(data.run.runId);
-      replay(undefined);
       show(benchmark ? 4 : mode === "train" ? 0 : 1);
     } catch (e) {
       fail(String(e));
@@ -357,37 +373,19 @@ export function Experiments() {
       fail(String(e));
     }
   }
-  async function play(id: string) {
-    playback.current?.abort();
-    const c = (playback.current = new AbortController());
-    try {
-      const data = await api.experiment<Trajectory>(
-        "runs/" + runId + "/replay/" + encodeURIComponent(id),
-        undefined,
-        c.signal,
-      );
-      if (c.signal.aborted) return;
-      replay(
-        adaptTrajectory(
-          { ...data, scene: (methods[id] ?? id) + " · " + data.scene, free },
-          "continuous",
-          true,
-        ),
-      );
+  function play(id: string) {
+    if (view) {
       expand(false);
-    } catch (e) {
-      if (!c.signal.aborted) fail(String(e));
+      onRecording(view, id);
     }
   }
   const name = current
     ? current.name + " · v" + current.revision
     : t("기존 시연 / 공통 학습", "Demo / Research");
   const modeTitle = modeLabel(progress?.stage);
-  const viewportStatus = clip
-    ? clip.scene.split(" · ")[0] + " " + t("재생", "Replay")
-    : busy
-      ? modeTitle
-      : t("첫 주문 미리보기", "Order preview");
+  const viewportStatus = busy
+    ? modeTitle
+    : t("첫 주문 미리보기", "Order preview");
   function modeLabel(code?: string) {
     if (!code) return t("준비", "Preparing");
     if (code === "COMPARE") return methods[progress?.method ?? ""] ?? code;
@@ -418,34 +416,23 @@ export function Experiments() {
   const mapsLabel = t("맵 선택 · 제작", "Maps · Create");
   const controlsLabel = t("학습 · 비교 · 이력", "Train · Compare · History");
   const demoLabel = t("시연으로", "Demo");
-  const exitLabel = t("재생 종료", "Exit replay");
+
   function openMaps() {
     edit(true);
     reload((i) => i + 1);
   }
   const mapActions = (
     <div className="mx-actions">
-      {clip ? (
+      {current && (
         <button
-          title={exitLabel}
-          aria-label={exitLabel}
-          onClick={() => replay(undefined)}
+          disabled={busy}
+          title={demoLabel}
+          aria-label={demoLabel}
+          onClick={() => choose()}
         >
-          <Square size={15} />
-          <span>{exitLabel}</span>
+          <MonitorPlay size={16} />
+          <span>{demoLabel}</span>
         </button>
-      ) : (
-        current && (
-          <button
-            disabled={busy}
-            title={demoLabel}
-            aria-label={demoLabel}
-            onClick={() => choose()}
-          >
-            <MonitorPlay size={16} />
-            <span>{demoLabel}</span>
-          </button>
-        )
       )}
       <button
         className="mx-map-action"
@@ -577,17 +564,17 @@ export function Experiments() {
       </section>
     );
   }
+  if (!visible) return null;
   return (
     <div className="mx-page">
       <div className="mx-viewport">
         {current ? (
           <TrainingMap
-            key={clip ? key + runId + clip.scene : key}
+            key={key}
             experiment={{
               views: experimentViews(current),
               name,
               status: viewportStatus,
-              clip,
             }}
             active={busy}
             live={!!progress?.frame && busy}
@@ -663,6 +650,7 @@ export function Experiments() {
       >
         <div className="mx-row mx-heading">
           <strong>{name}</strong>
+          <OperationsAlarms compact />
           {(!current || tab !== 0) && (
             <small role="status">{workerStatus}</small>
           )}
@@ -894,7 +882,6 @@ export function Experiments() {
                                 });
                                 inspect(r.runId);
                                 show(2);
-                                replay(undefined);
                               }}
                             >
                               {t("결과", "View")}
@@ -904,7 +891,6 @@ export function Experiments() {
                               onClick={() => {
                                 setSettings(settingsFrom(c));
                                 check(c.methods);
-                                replay(undefined);
                                 inspect("");
                                 pick(
                                   c.policyRun

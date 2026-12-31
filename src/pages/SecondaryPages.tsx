@@ -1,4 +1,3 @@
-import { Experiments } from "../components/training/Experiments.tsx";
 import React, { useState } from "react";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
 import {
@@ -334,7 +333,6 @@ export const ScenariosPage: React.FC = () => {
 /* -------------------------------------------------------------------------- */
 /* 3. PoliciesPage: local policy training                                      */
 /* -------------------------------------------------------------------------- */
-export const PoliciesPage: React.FC = () => <Experiments />;
 
 /* -------------------------------------------------------------------------- */
 /* 4. EventsPage: Persistent Incident Center & Safety Audit Logs              */

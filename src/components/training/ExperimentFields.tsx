@@ -57,6 +57,13 @@ export function ExperimentFields({
         {t("시작·작업 자동 보충", "Added starts / jobs")} {preview.addedStarts}{" "}
         / {preview.addedGoals} · {t("최대", "Max")} {preview.capacity} AMR ·{" "}
         {t("첫 비교 주문 보기", "Preview first orders")}
+        {!!(preview.unreachable?.length || preview.noReturn?.length) && (
+          <strong className="text-amber-600">
+            {" "}
+            · {t("도달 불가", "Unreachable")} {preview.unreachable?.length} ·{" "}
+            {t("복귀 불가", "No return")} {preview.noReturn?.length}
+          </strong>
+        )}
       </summary>
       <div className="max-h-32 overflow-y-auto mt-1">
         {preview.starts.map(([x, y], i) => {
@@ -64,6 +71,11 @@ export function ExperimentFields({
           return (
             <span className="inline-block mr-2" key={i}>
               {" "}
+              {preview.unreachable?.includes(i)
+                ? t("도달 불가 ", "Unreachable ")
+                : preview.noReturn?.includes(i)
+                  ? t("복귀 불가 ", "No return ")
+                  : ""}
               #{i + 1} ({x},{y})
               {map.rows[map.rows.length - 1 - y][x] === "." ? "*" : ""} → ({a},
               {b}){map.rows[map.rows.length - 1 - b][a] === "." ? "*" : ""}

@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import { scenePosition } from "../map/three/coordinates.ts";
 import type { MapDimensions } from "../../utils/coordinates/coordinates.ts";
 import { cartonGeometry, Parts } from "./conveyor.ts";
-import type { Batch } from "./warehouseStage.ts";
+import type { Batch } from "../map/warehouseStage.ts";
 import type { CenterFrame } from "./centerDemo.ts";
 import {
   chargers,

@@ -12,7 +12,7 @@ import {
   trainingBounds,
   planPoint,
   labYaw,
-} from "../src/components/training/geometry.ts";
+} from "../src/components/map/geometry.ts";
 import { scenePosition } from "../src/components/map/three/coordinates.ts";
 
 const example = () =>

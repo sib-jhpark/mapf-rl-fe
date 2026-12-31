@@ -1,10 +1,15 @@
 import { robotSymbols, type RobotModel } from "./robotSymbols.ts";
-import type { ObserverRow } from "./observerStats.ts";
-import { centerZones, centerDepth, lines, outside } from "./centerLayout.ts";
+import type { ObserverRow } from "../training/observerStats.ts";
+import {
+  centerZones,
+  centerDepth,
+  lines,
+  outside,
+} from "../training/centerLayout.ts";
 import { planPoint, type trainingBounds } from "./geometry.ts";
 import { FacilityLayout, facilityLayout } from "./facilityLayout.ts";
 import { paintFacilities } from "./facilityPaint.ts";
-import { paintFulfillment } from "./fulfillmentPaint.ts";
+import { paintFulfillment } from "../training/fulfillmentPaint.ts";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 
 // The warehouse and the operations viewport use the same station artwork.

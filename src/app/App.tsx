@@ -8,11 +8,10 @@ import { LiveMapControl } from "./providers/LiveMapControl.tsx";
 import { OperationsProvider } from "./providers/OperationsContext.tsx";
 import { TopNavBar } from "../components/common/TopNavBar.tsx";
 import { pageFromPath, pagePaths } from "./navigation.ts";
-import { OperationsPage } from "../pages/OperationsPage.tsx";
+import { MapWorkspace } from "../pages/MapWorkspace.tsx";
 import {
   OrdersPage,
   ScenariosPage,
-  PoliciesPage,
   EventsPage,
 } from "../pages/SecondaryPages.tsx";
 
@@ -22,7 +21,7 @@ const AppContent: React.FC = () => {
     pageFromPath(window.location.pathname),
   );
 
-  const isPolicyPage = currentTab === "policies";
+  const isPolicyPage = currentTab === "policies" || currentTab === "operations";
 
   useEffect(() => {
     const onPopState = () => {
@@ -39,7 +38,7 @@ const AppContent: React.FC = () => {
     >
       {/* 1. Frosted Glass Top Navigation Bar */}
       <TopNavBar
-        currentTab={currentTab}
+        currentTab={isPolicyPage ? "operations" : currentTab}
         onSelectTab={(tab) => {
           if (window.location.pathname !== pagePaths[tab]) {
             window.history.pushState(
@@ -55,10 +54,11 @@ const AppContent: React.FC = () => {
 
       {/* 2. Main Body Content */}
       <main className={`flex-1 w-full ${isPolicyPage ? "min-h-0" : "pb-16"}`}>
-        {currentTab === "operations" && <OperationsPage />}
         {currentTab === "orders" && <OrdersPage />}
         {currentTab === "scenarios" && <ScenariosPage />}
-        {isPolicyPage && <PoliciesPage />}
+        {isPolicyPage && (
+          <MapWorkspace tab={currentTab} navigate={setCurrentTab} />
+        )}
         {currentTab === "events" && <EventsPage />}
         {currentTab === "motion" && <MotionProfilesPage />}
       </main>

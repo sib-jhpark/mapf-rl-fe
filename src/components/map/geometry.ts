@@ -1,4 +1,4 @@
-import { grids } from "./experimentMap.ts";
+import { grids } from "../training/experimentMap.ts";
 import {
   bands,
   fulfillmentBounds,

@@ -465,7 +465,18 @@ export function classifyNodeType(
 /**
  * Derives comprehensive topological graph (nodes + directed/bidirectional edges) from a RasterMap.
  */
-export function deriveMapTopology(map: RasterMap): MapTopology {
+export function deriveMapTopology(
+  map: RasterMap,
+  rules?: readonly [number, number, number, number, 0 | 1 | 2][],
+): MapTopology {
+  const overrides =
+    rules &&
+    new Map(
+      rules.map(([x, y, u, v, mode]) => [
+        y * map.widthCells + x + "-" + (v * map.widthCells + u),
+        mode,
+      ]),
+    );
   const { widthCells, heightCells, resolutionMeters, origin, cells } = map;
   const isMegaLayout = widthCells >= 64;
   const nodes: MapNode[] = [];
@@ -527,8 +538,9 @@ export function deriveMapTopology(map: RasterMap): MapTopology {
               isTraversableOverride: !isRawBlocked,
             }
           : inferred;
-      const isTraversable =
-        isTraversableOverride !== undefined
+      const isTraversable = overrides
+        ? !isRawBlocked
+        : isTraversableOverride !== undefined
           ? isTraversableOverride
           : !isRawBlocked;
 
@@ -560,6 +572,14 @@ export function deriveMapTopology(map: RasterMap): MapTopology {
   ) => {
     if (!fromNode.isTraversable || !toNode.isTraversable) return;
 
+    // On a live raster the approved overlay defines direction. Retain the visual edge type.
+    if (overrides) {
+      if (fromNode.id > toNode.id) [fromNode, toNode] = [toNode, fromNode];
+      const mode = overrides.get(fromNode.id + "-" + toNode.id);
+      if (mode === 0) return;
+      if (mode === 2) [fromNode, toNode] = [toNode, fromNode];
+      direction = mode === undefined ? "bidirectional" : "forward";
+    }
     const edgeId = `edge-${fromNode.id}->${toNode.id}`;
     if (edgeMap.has(edgeId)) return;
 
@@ -657,7 +677,9 @@ export function deriveMapTopology(map: RasterMap): MapTopology {
         const northNode = nodeMap.get(northId);
         if (northNode && northNode.isTraversable) {
           if (currNode.type === "charger" || northNode.type === "charger") {
-            // Dedicated charger bays do not connect vertically
+            // Demo charger bays are horizontal. Live maps follow the raster.
+            if (overrides)
+              addEdge(currNode, northNode, "bidirectional", "station_feeder");
           } else if (row === 0) {
             // Connection between row 0 (Place station / ramp) and row 1 (Buffer / ramp)
             if (currNode.type === "place") {

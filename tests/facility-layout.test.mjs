@@ -12,13 +12,16 @@ import {
   centerDepth,
   centerWidth,
 } from "../src/components/training/centerLayout.ts";
-import { facilityLayout } from "../src/components/training/facilityLayout.ts";
-import { floor, importMap } from "../src/components/training/experimentMap.ts";
-import { planNodeAt } from "../src/components/training/planNode.ts";
+import { facilityLayout } from "../src/components/map/facilityLayout.ts";
+import { viewMemory } from "../src/components/map/viewMemory.ts";
+import { liveSource } from "../src/components/map/liveSource.ts";
 import {
-  planPoint,
-  trainingBounds,
-} from "../src/components/training/geometry.ts";
+  floor,
+  importMap,
+  experimentViews,
+} from "../src/components/training/experimentMap.ts";
+import { planNodeAt } from "../src/components/map/planNode.ts";
+import { planPoint, trainingBounds } from "../src/components/map/geometry.ts";
 
 function raster(width, height, free) {
   const rows = Array.from({ length: height }, () => Array(width).fill("#"));
@@ -91,4 +94,45 @@ test("JSON rack types share inspection, hover and blocked cells on large custom 
   assert.equal(inspect(free, 3, 60).type, "place");
   assert.equal(inspect(free, 3, 60).traversable, true);
   assert.equal(inspect(free, 4, 60), undefined);
+});
+
+test("live facilities, view and node survive an independent experiment or replay", () => {
+  const sourceMap = liveSource(
+    {
+      mapId: "live",
+      revision: 2,
+      stationCatalog: [
+        { column: 0, row: 1, type: "pick" },
+        { column: 1, row: 1, type: "charger" },
+      ],
+      bufferCatalog: { buffers: [{ column: 2, row: 0 }] },
+    },
+    4,
+  );
+  const live = { name: "live", sourceMap, rows: ["...", "..."] };
+  const copy = {
+    ...live,
+    builtin: false,
+    name: "copy",
+    rows: ["..W", ">.."],
+    edges: [[0, 0, 1, 0, 1]],
+  };
+  assert.deepEqual(experimentViews(copy), { classic: true, spatial: true });
+  const a = floor(live),
+    b = floor(copy);
+  for (const cells of [a, b]) {
+    assert.equal(inspect(cells, 0, 1).type, "pick");
+    assert.equal(inspect(cells, 1, 1).type, "charger");
+    assert.equal(inspect(cells, 2, 0).type, "buffer");
+  }
+  viewMemory(a).node = 4;
+  assert.equal(viewMemory(b).node, 4);
+  assert.notEqual(
+    viewMemory(a),
+    viewMemory(floor({ ...copy, rows: ["..#", "..."] })),
+  );
+  assert.notEqual(
+    viewMemory(a),
+    viewMemory(floor({ ...copy, sourceMap: undefined })),
+  );
 });

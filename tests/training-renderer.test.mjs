@@ -8,10 +8,7 @@ import {
 } from "../src/components/training/quality.ts";
 import { hiddenBody } from "../src/components/training/silhouette.ts";
 import { overviewCache } from "../src/components/training/overviewCache.ts";
-import {
-  trainingBounds,
-  planPoint,
-} from "../src/components/training/geometry.ts";
+import { trainingBounds, planPoint } from "../src/components/map/geometry.ts";
 import { scenePosition } from "../src/components/map/three/coordinates.ts";
 
 test("The plan and north-up minimap preserve centred scene coordinates on offset maps", () => {

@@ -9,18 +9,12 @@ import {
   lines,
   tableY,
 } from "../src/components/training/centerLayout.ts";
-import {
-  trainingBounds,
-  planPoint,
-} from "../src/components/training/geometry.ts";
-import {
-  PlanCamera,
-  planGestures,
-} from "../src/components/training/planCamera.ts";
+import { trainingBounds, planPoint } from "../src/components/map/geometry.ts";
+import { PlanCamera, planGestures } from "../src/components/map/planCamera.ts";
 import {
   planNodeAt,
   nodeCardPosition,
-} from "../src/components/training/planNode.ts";
+} from "../src/components/map/planNode.ts";
 
 const base = adaptTrajectory(
   JSON.parse(

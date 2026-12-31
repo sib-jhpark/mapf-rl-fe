@@ -1,18 +1,20 @@
-import { grids } from "./experimentMap.ts";
-import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
+import { viewMemory } from "./viewMemory.ts";
+import { paintEdges } from "./edges.ts";
+import { grids } from "../training/experimentMap.ts";
+import { isFulfillmentFrame } from "../training/fulfillmentDemo.ts";
 import { starts } from "../../domain/map/fulfillment.ts";
 import { facilityLayout } from "./facilityLayout.ts";
 import {
   paintFulfillment,
   fulfillmentLabels,
   fulfillmentFocus,
-} from "./fulfillmentPaint.ts";
-import type { FacilitySymbol } from "../map/drawMapNode.ts";
+} from "../training/fulfillmentPaint.ts";
+import type { FacilitySymbol } from "./drawMapNode.ts";
 import {
   maxTrainingCells,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import type { CameraOptions, Display } from "./playback.ts";
+import type { CameraOptions, Display } from "../training/playback.ts";
 import {
   fulfillmentPlanHome,
   overviewCellPixels,
@@ -20,14 +22,14 @@ import {
   planPoint,
   labYaw,
 } from "./geometry.ts";
-import { paintLoops, previewGeometry } from "./previewLanes.ts";
-import { isCenterFrame } from "./centerDemo.ts";
+import { paintLoops, previewGeometry } from "../training/previewLanes.ts";
+import { isCenterFrame } from "../training/centerDemo.ts";
 import {
   centerZones,
   equipmentAt,
   outside,
   type Cell,
-} from "./centerLayout.ts";
+} from "../training/centerLayout.ts";
 import { PlanCamera, planGestures, recentPath } from "./planCamera.ts";
 import { planNodeAt, nodeCardPosition, type PlanNode } from "./planNode.ts";
 import { controlFloor, controlRobot } from "./controlMap.ts";
@@ -36,10 +38,10 @@ import {
   centerCaptions,
   centerStations,
   drawFlowLabels,
-} from "./centerGuide.ts";
-import { observerStats } from "./observerStats.ts";
-import { selectionColor, selectionFill } from "../map/mapRobotDisplay.ts";
-import { paintCenter } from "./centerPaint.ts";
+} from "../training/centerGuide.ts";
+import { observerStats } from "../training/observerStats.ts";
+import { selectionColor, selectionFill } from "./mapRobotDisplay.ts";
+import { paintCenter } from "../training/centerPaint.ts";
 
 // Reserve the individual station symbols as label-free click targets.
 const stations: Cell[] = [
@@ -189,6 +191,7 @@ export function openPlan(
     dark: boolean,
     detailed: boolean,
     overviewPixels: number,
+    showEdges: boolean,
   ) {
     const facilities = facilityLayout(frame.free);
     const center = facilities?.profile === "center";
@@ -197,6 +200,8 @@ export function openPlan(
     const pixels =
       style === "classic" || detailed ? 96 : grid ? overviewPixels : 36;
     const prefix =
+      showEdges +
+      "|" +
       pixels +
       "|" +
       style +
@@ -209,9 +214,13 @@ export function openPlan(
     if (free === frame.free && key.startsWith(prefix)) return;
     free = frame.free;
     const id =
-      fc || center
+      (fc || center) && !grid?.edges?.length
         ? prefix
-        : prefix + (grid ? grid.rows.join("\n") : JSON.stringify(free));
+        : prefix +
+          (grid
+            ? grid.rows.join("\n") +
+              JSON.stringify([grid.edges, grid.sourceMap])
+            : JSON.stringify(free));
     if (key === id) return;
     key = id;
 
@@ -236,12 +245,20 @@ export function openPlan(
     // enumerate an arbitrarily large rectangle when falling back from 3D.
     const sparse = w * h > maxTrainingCells;
     guideCells = facilities?.symbols;
+    function drawEdges() {
+      if (showEdges && grid && (grid.edges?.length || grid.sourceMap)) {
+        ink.setTransform(step, 0, 0, step, 0, margin * step);
+        paintEdges(ink, grid, 1, { dark, all: detailed || !!grid.sourceMap });
+      }
+    }
     if (style !== "classic") {
       controlFloor(ink, bounds, free, dark, sparse, detailed);
+      drawEdges();
       return;
     }
     if (fc) {
       paintFulfillment(ink, "classic", dark, detailed);
+      drawEdges();
       return;
     }
     const aisles = new Set<number>();
@@ -308,6 +325,7 @@ export function openPlan(
             );
         }
     }
+    drawEdges();
   }
   function box(x: number, y: number) {
     ctx.save();
@@ -406,6 +424,8 @@ export function openPlan(
         bounds.origin.yMeters !== next.origin.yMeters
       )
         camera.reset();
+      const memory = viewMemory(frame.free);
+      if (memory?.plan) camera.restore(memory.plan);
       bounds = next;
     }
     const w = canvas.clientWidth,
@@ -459,6 +479,8 @@ export function openPlan(
       Math.min(w, h) / (fc ? 15 : centerView?.handling[slot] ? 7 : 5),
     );
     const scale = camera.scale;
+    const memory = viewMemory(frame.free);
+    if (memory) memory.plan = camera.snapshot();
     const detailed = camera.zoom >= 2;
     layout(
       frame,
@@ -466,6 +488,7 @@ export function openPlan(
       dark,
       detailed,
       overviewCellPixels(fit, ratio),
+      !!plan.edges,
     );
     const z = Math.round(camera.zoom * 100);
     if (z !== percent) {
@@ -601,7 +624,7 @@ export function openPlan(
               ? "#2997ff"
               : "#0071e3"
             : "#30d158";
-      if (!clean && i === slot) {
+      if (!clean && !frame.noSelection && i === slot) {
         ctx.strokeStyle = highlight;
         ctx.lineWidth = Math.max(0.05, 1.7 / scale);
         ctx.beginPath();
@@ -620,7 +643,7 @@ export function openPlan(
           rows![i],
           color,
           highlight,
-          !clean && i === slot,
+          !clean && !frame.noSelection && i === slot,
           dark,
           scale,
           detailed && frame.kind === "preview",
@@ -634,7 +657,7 @@ export function openPlan(
         ctx.roundRect(-length, -0.32, length * 2, 0.64, 0.105);
         ctx.fillStyle = robot.held
           ? "#cc4037"
-          : !clean && i === slot
+          : !clean && !frame.noSelection && i === slot
             ? "#58b7ff"
             : unit?.model === "roller" || type === "G"
               ? "#8cdeea"
@@ -701,7 +724,7 @@ export function openPlan(
     for (const i of order) {
       const p = picks[i],
         held = frame.robots[i].held,
-        chosen = i === slot;
+        chosen = !frame.noSelection && i === slot;
       if (
         p.x < 0 ||
         p.x > w ||
@@ -713,10 +736,11 @@ export function openPlan(
       const unit = centerView?.handling[i];
       const text =
         (held ? "! " : "") +
-        (demo
-          ? starts[i].id
-          : (control && (chosen || detailed) ? "robot-" : "") +
-            String(i + 1).padStart(2, "0")) +
+        (frame.robotIds?.[i] ??
+          (demo
+            ? starts[i].id
+            : (control && (chosen || detailed) ? "robot-" : "") +
+              String(i + 1).padStart(2, "0"))) +
         (unit?.level && (chosen || detailed) ? " L" + unit.level : "");
       const key = (control ? "c" : "p") + text;
       let width = widths.get(key);

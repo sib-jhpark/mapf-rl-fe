@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
 import { BentoStatusRail } from "../components/common/BentoStatusRail.tsx";
+import { LiveViewport } from "../components/map/LiveViewport.tsx";
 import { FastMapCanvas } from "../components/map/FastMapCanvas.tsx";
 import { GraphMapCanvas } from "../components/map/GraphMapCanvas.tsx";
 import { AccessibleMapList } from "../components/map/AccessibleMapList.tsx";
@@ -38,6 +39,7 @@ export const OperationsPage: React.FC = () => {
   const { snapshot, loading, error, refreshSnapshot, setUseFixture } =
     useOperations();
 
+  const [details, setDetails] = useState(false);
   const [viewMode, setViewMode] = useState<"canvas" | "graph" | "accessible">(
     "canvas",
   );
@@ -337,7 +339,15 @@ export const OperationsPage: React.FC = () => {
 
   const viewportHeaderLeft = (
     <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight shrink-0">
-      {language === "ko" ? "운영 관제 뷰포트" : "Operations Viewport"}
+      <button className="cursor-pointer" onClick={() => setDetails(!details)}>
+        {details
+          ? language === "ko"
+            ? "통합 지도"
+            : "Unified map"
+          : language === "ko"
+            ? "상세 관제 · 그래프 · 목록"
+            : "Detailed controls · Graph · List"}
+      </button>
     </span>
   );
 
@@ -554,18 +564,28 @@ export const OperationsPage: React.FC = () => {
       <div className="relative">
         <section
           ref={sectionRef}
-          className="flex flex-col lg:flex-row items-stretch gap-0 relative"
+          className="flex flex-col lg:flex-row items-stretch gap-0 relative max-lg:!h-auto max-lg:gap-3"
           style={{ height: `${mapHeight}px` }}
         >
           {/* Left Column: Interactive Map Viewport */}
           <div
-            className="flex flex-col min-w-0 transition-all duration-75 relative"
+            className="flex flex-col min-w-0 transition-all duration-75 relative max-lg:!w-full max-lg:shrink-0"
             style={{
               width: isSidebarCollapsed ? "100%" : `${mapWidthRatio}%`,
-              height: "100%",
+              height: mapHeight,
             }}
           >
-            {viewMode === "canvas" ? (
+            {!details && snapshot.map ? (
+              <LiveViewport
+                key={snapshot.map.mapId + "/" + snapshot.map.revision}
+                header={
+                  <>
+                    {viewportHeaderLeft}
+                    {viewportHeaderRight}
+                  </>
+                }
+              />
+            ) : viewMode === "canvas" ? (
               <FastMapCanvas
                 viewMode={viewMode}
                 onToggleViewMode={setViewMode}
@@ -625,10 +645,10 @@ export const OperationsPage: React.FC = () => {
           {/* Right Column: Slim Operations Sidebar (Collapsible) */}
           {!isSidebarCollapsed && (
             <div
-              className="flex flex-col min-w-[320px] shrink-0 transition-all duration-75"
+              className="flex flex-col lg:min-w-[320px] shrink-0 transition-all duration-75 max-lg:!w-full"
               style={{
                 width: `${100 - mapWidthRatio}%`,
-                height: "100%",
+                height: mapHeight,
               }}
             >
               <OperationsSidebar />

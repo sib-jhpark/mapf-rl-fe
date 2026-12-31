@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { trainingViewport } from "../src/components/training/trainingViewport.ts";
+import { trainingViewport } from "../src/components/map/mapViewport.ts";
 
 function fixture() {
   const requests = [],

@@ -260,6 +260,42 @@ export function ExperimentResults({
                 {methods[r.method]} ·{" "}
                 {r.error ?? t("장면별 상세", "Trial details")}
               </summary>
+              {r.connectivity && (
+                <div>
+                  {Object.entries(r.connectivity).map(([k, v]) => (
+                    <span key={k}>
+                      {ko
+                        ? (
+                            {
+                              assigned: "배정",
+                              completed: "완료",
+                              unreachable: "도달 불가",
+                              noReturn: "복귀 불가",
+                              isolated: "고립",
+                              denied: "금지 이동 시도",
+                              searchFailures: "탐색 실패",
+                              trafficHolds: "통행 대기",
+                            } as Record<string, string>
+                          )[k]
+                        : k}{" "}
+                      {v} ·{" "}
+                    </span>
+                  ))}
+                  {t("미완료", "Incomplete")}{" "}
+                  {r.connectivity.assigned - r.connectivity.completed} ·{" "}
+                  {t("전체 / 도달 가능 성공률", "All / reachable success")}{" "}
+                  {[
+                    r.connectivity.assigned,
+                    r.connectivity.assigned - r.connectivity.unreachable,
+                  ]
+                    .map((n) =>
+                      n
+                        ? num((100 * r.connectivity!.completed) / n) + "%"
+                        : "—",
+                    )
+                    .join(" / ")}
+                </div>
+              )}
               {r.cases?.map((c) => (
                 <div key={c.case}>
                   {c.case} · {c.reason} · {num(c.elapsedTicks / ticksPerSecond)}

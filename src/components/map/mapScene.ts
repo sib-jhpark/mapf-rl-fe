@@ -1,5 +1,7 @@
-import { createOperators } from "./fulfillmentStage.ts";
-import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
+import { facilityLayout } from "./facilityLayout.ts";
+import { viewMemory } from "./viewMemory.ts";
+import { createOperators } from "../training/fulfillmentStage.ts";
+import { isFulfillmentFrame } from "../training/fulfillmentDemo.ts";
 import { fulfillmentCells, starts } from "../../domain/map/fulfillment.ts";
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -7,24 +9,24 @@ import {
   maxTrainingCells,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import { scenePosition } from "../map/three/coordinates.ts";
-import { overviewCache } from "./overviewCache.ts";
+import { scenePosition } from "./three/coordinates.ts";
+import { overviewCache } from "../training/overviewCache.ts";
 import { loadWarehouseAssets } from "./warehouseAssets.ts";
 import {
   adaptiveQuality,
   pixelBudget,
   profiles,
   type Profile,
-} from "./quality.ts";
-import { release } from "../map/three/scene.ts";
+} from "../training/quality.ts";
+import { release } from "./three/release.ts";
 import { fulfillmentOverview, labYaw, trainingBounds } from "./geometry.ts";
 import { createTrainingWarehouse } from "./warehouseStage.ts";
-import { createCargo } from "./cargo.ts";
-import { createConveyors, cartonGeometry } from "./conveyor.ts";
-import { centerMachinery } from "./centerEquipment.ts";
-import { isCenterFrame, type Handling } from "./centerDemo.ts";
-import { loadFleet } from "./trainingFleet.ts";
-import type { CameraOptions, Display } from "./playback.ts";
+import { createCargo } from "../training/cargo.ts";
+import { createConveyors, cartonGeometry } from "../training/conveyor.ts";
+import { centerMachinery } from "../training/centerEquipment.ts";
+import { isCenterFrame, type Handling } from "../training/centerDemo.ts";
+import { loadFleet } from "./mapFleet.ts";
+import type { CameraOptions, Display } from "../training/playback.ts";
 import { fleetMarkers } from "./fleetMarkers.ts";
 import { recentPath, trailTicks } from "./planCamera.ts";
 import {
@@ -35,7 +37,7 @@ import {
   floorShot,
   previewCamera,
   rackCamera,
-} from "./tracking.ts";
+} from "../training/tracking.ts";
 
 type Layout = Pick<TrainingFrame, "kind" | "free">;
 type Warehouse = Layout &
@@ -45,7 +47,8 @@ type Warehouse = Layout &
 
 function sameCells(a: TrainingFrame["free"], b: TrainingFrame["free"]) {
   if (a === b) return true;
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length || facilityLayout(a) !== facilityLayout(b))
+    return false;
   // Core emits the free cells in sorted order. New snapshots recreate arrays.
   for (let i = 0; i < a.length; i++) {
     if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) return false;
@@ -465,6 +468,10 @@ export async function openTrainingScene(
       const relight = night !== dark;
       const priorWarehouse = warehouse;
       setLayout(frame);
+      const layer = warehouse?.edgeLayer;
+      const showEdges = !options.clean && !!options.plan?.edges;
+      const edgesChanged = layer && layer.visible !== showEdges;
+      if (layer) layer.visible = showEdges;
       if (relight || priorWarehouse !== warehouse) {
         night = dark;
         backdrop.setHex(dark ? 0x252c38 : 0xd1dbe6);
@@ -533,7 +540,7 @@ export async function openTrainingScene(
         pos = scenePosition(map, r);
       selected.position.set(pos.x, 0.035, pos.z);
       selected.rotation.y = r.yawRadians ?? labYaw(r.heading);
-      selected.visible = !options.clean;
+      selected.visible = !options.clean && !frame.noSelection;
       goal.visible = !options.clean && options.plan?.goals !== false;
       trail.visible = !options.clean && !!options.plan?.trails;
       if (trail.visible) {
@@ -670,6 +677,7 @@ export async function openTrainingScene(
       // checks the complete camera matrices before reusing colour and depth.
       prepareOverview(
         !relight &&
+          !edgesChanged &&
           priorWarehouse === warehouse &&
           (!follow || center || fulfillment !== undefined) &&
           transition === undefined &&
@@ -678,6 +686,19 @@ export async function openTrainingScene(
           profile !== "high" &&
           canvas.width * canvas.height <= 1200000,
       );
+      const memory = viewMemory(frame.free);
+      if (memory && !follow) {
+        if (first && memory.scene) {
+          camera.position.fromArray(memory.scene.position);
+          controls.target.fromArray(memory.scene.target);
+          autoTrack = false;
+          updateCamera();
+        }
+        memory.scene = {
+          position: camera.position.toArray(),
+          target: controls.target.toArray(),
+        };
+      }
       renderer.render(scene, camera);
     }
     return {

@@ -5,7 +5,7 @@ import type {
 import { starts, type Robot } from "../../domain/map/fulfillment.ts";
 import { isFulfillmentClip, isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { chargers } from "./centerLayout.ts";
-import { labYaw } from "./geometry.ts";
+import { labYaw } from "../map/geometry.ts";
 import {
   centerDeliveries,
   isCenter,

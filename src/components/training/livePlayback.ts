@@ -3,7 +3,7 @@ import type {
   TrainingFrame,
   TrainingProgress,
 } from "../../contracts/adapters/localTraining.ts";
-import { labYaw } from "./geometry.ts";
+import { labYaw } from "../map/geometry.ts";
 import { angleBetween } from "./playback.ts";
 
 export interface LivePacket {

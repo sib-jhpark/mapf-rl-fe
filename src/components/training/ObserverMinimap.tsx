@@ -1,4 +1,4 @@
-import { facilityLayout } from "./facilityLayout.ts";
+import { facilityLayout } from "../map/facilityLayout.ts";
 import {
   chargers as fcChargers,
   starts,
@@ -8,7 +8,7 @@ import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { memo, useMemo } from "react";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { yawToScreenRotationDegrees } from "../../utils/coordinates/coordinates.ts";
-import { labYaw, planPoint, trainingBounds } from "./geometry.ts";
+import { labYaw, planPoint, trainingBounds } from "../map/geometry.ts";
 import { isCenterFrame } from "./centerDemo.ts";
 import { chargers } from "./centerLayout.ts";
 

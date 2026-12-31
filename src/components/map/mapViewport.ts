@@ -1,4 +1,4 @@
-import type { Display } from "./playback.ts";
+import type { Display } from "../training/playback.ts";
 
 type OpenScene = (
   signal: AbortSignal,
@@ -65,4 +65,33 @@ export function trainingViewport(
     return plan;
   }
   return { draw, release };
+}
+
+export function sceneFactory(
+  host: HTMLDivElement,
+  requestDraw: () => void,
+  selectRobot: (i: number, track: boolean) => void,
+): OpenScene {
+  return async (owner, lost, forceWebGL) => {
+    const { openTrainingScene } = await import("./mapScene.ts");
+    if (owner.aborted) return;
+    // A lost WebGPU device needs a fresh canvas for its WebGL fallback.
+    const canvas = document.createElement("canvas");
+    const pins = document.createElement("div");
+    pins.className = "amr-pins";
+    pins.setAttribute("aria-hidden", "true");
+    host.append(canvas, pins);
+    owner.addEventListener("abort", () => host.replaceChildren(), {
+      once: true,
+    });
+    return openTrainingScene(
+      canvas,
+      owner,
+      lost,
+      requestDraw,
+      pins,
+      selectRobot,
+      forceWebGL,
+    );
+  };
 }

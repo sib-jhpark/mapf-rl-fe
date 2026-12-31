@@ -17,7 +17,7 @@ import {
   rollerHeight,
   shelfHeight,
 } from "../src/components/training/centerLayout.ts";
-import { trainingBounds } from "../src/components/training/geometry.ts";
+import { trainingBounds } from "../src/components/map/geometry.ts";
 import {
   deliverySchedule,
   observerStats,

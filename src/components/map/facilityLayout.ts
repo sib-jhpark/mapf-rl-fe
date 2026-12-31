@@ -11,8 +11,8 @@ import {
   slots,
   W,
 } from "../../domain/map/fulfillment.ts";
-import type { FacilitySymbol } from "../map/drawMapNode.ts";
-import { centerRackCells, centerStations } from "./centerGuide.ts";
+import type { FacilitySymbol } from "./drawMapNode.ts";
+import { centerRackCells, centerStations } from "../training/centerGuide.ts";
 import {
   centerCells,
   centerDepth,
@@ -22,8 +22,9 @@ import {
   lines,
   outside,
   type Cell,
-} from "./centerLayout.ts";
-import { grids } from "./experimentMap.ts";
+} from "../training/centerLayout.ts";
+import { isRackCell } from "../../utils/map/topology.ts";
+import { grids } from "../training/experimentMap.ts";
 
 export const rackSymbols = {
   R: "rack",
@@ -145,10 +146,26 @@ export function facilityLayout(free: Cell[]) {
         const c = row[x];
         const symbol = gridSymbol(c);
         if (symbol) plan.add(x, y, symbol);
+        else if (
+          grid.sourceMap &&
+          c === "#" &&
+          isRackCell(x, y, plan.width, plan.height).isRack
+        )
+          plan.add(x, y, "rack");
         else if ("^>v<".includes(c))
           plan.headings.push({ x, y, arrow: "↑→↓←"["^>v<".indexOf(c)] });
       }
     });
+  }
+  if (grid.sourceMap && plan.profile === "grid") {
+    const { stations, buffers } = grid.sourceMap;
+    for (const { column: x, row: y, type } of [
+      ...stations,
+      ...buffers.map((b) => ({ ...b, type: "buffer" as const })),
+    ]) {
+      const tile = rows[plan.height - 1 - y]?.[x];
+      if (tile && ".^>v<W".includes(tile)) plan.add(x, y, type);
+    }
   }
   layouts.set(free, plan);
   return plan;

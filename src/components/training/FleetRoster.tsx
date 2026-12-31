@@ -35,7 +35,7 @@ import {
   robotModels,
   robotSymbols,
   type RobotModel,
-} from "./robotSymbols.ts";
+} from "../map/robotSymbols.ts";
 import { isCenterFrame } from "./centerDemo.ts";
 import { replaySpeed, type ObserverRow } from "./observerStats.ts";
 

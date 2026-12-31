@@ -4,7 +4,7 @@ import {
   PlanCamera,
   recentPath,
   planGestures,
-} from "../src/components/training/planCamera.ts";
+} from "../src/components/map/planCamera.ts";
 
 const view = { cx: 400, cy: 225, width: 56, height: 34, fit: 10 };
 const middle = { x: 28, y: 17 };

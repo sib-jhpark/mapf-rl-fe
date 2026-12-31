@@ -22,11 +22,11 @@ import {
 } from "lucide-react";
 import { MapCanvasHeader } from "../map/MapCanvasHeader.tsx";
 import { chargers as fcChargers } from "../../domain/map/fulfillment.ts";
-import { robotSymbols, fulfillmentModels } from "./robotSymbols.ts";
+import { robotSymbols, fulfillmentModels } from "../map/robotSymbols.ts";
 import { chargers, chargerCounts } from "./centerLayout.ts";
 import { FleetRoster } from "./FleetRoster.tsx";
 import { replaySpeed, type ObserverRow } from "./observerStats.ts";
-import type { PlanLayers } from "./planCamera.ts";
+import type { PlanLayers } from "../map/planCamera.ts";
 import type {
   Trajectory,
   TrainingFrame,
@@ -68,6 +68,7 @@ export function PlanToolbar({
   const layers = [
     ["labels", Tags, t("mapLayerLabels")],
     ["goals", Target, t("mapLayerGoals")],
+    ["edges", Navigation, t("mapLayerEdges")],
     ["trails", Route, t("mapLayerTrails")],
   ] as const;
   const layerButtons = layers.map(([key, Icon, label]) => (
@@ -380,13 +381,15 @@ export function ControlRail({
           <Package size={15} />
           {taskTitle} {frame && <span>{active.length}</span>}
         </button>
-        <button
-          aria-pressed={tab === "training"}
-          onClick={() => onTab("training")}
-        >
-          <SlidersHorizontal size={15} />
-          {ko ? "학습 설정" : "Training"}
-        </button>
+        {trainingSettings != null && (
+          <button
+            aria-pressed={tab === "training"}
+            onClick={() => onTab("training")}
+          >
+            <SlidersHorizontal size={15} />
+            {ko ? "학습 설정" : "Training"}
+          </button>
+        )}
         <button onClick={close} aria-label={ko ? "닫기" : "Close"}>
           <X size={15} />
         </button>

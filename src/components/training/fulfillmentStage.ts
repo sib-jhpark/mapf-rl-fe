@@ -12,7 +12,7 @@ import {
   operatorY,
 } from "../../domain/map/fulfillment.ts";
 import { handPose } from "./fulfillmentDemo.ts";
-import type { Batch } from "./warehouseStage.ts";
+import type { Batch } from "../map/warehouseStage.ts";
 import { highBayHeight } from "./centerLayout.ts";
 
 const blue = 0x4078a8,

@@ -1,7 +1,7 @@
-import { facilityLayout } from "./facilityLayout.ts";
+import { facilityLayout } from "../map/facilityLayout.ts";
 import { starts } from "../../domain/map/fulfillment.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
-import { robotSymbols } from "./robotSymbols.ts";
+import { robotSymbols } from "../map/robotSymbols.ts";
 import { useState } from "react";
 import {
   ArrowRightLeft,
@@ -21,7 +21,7 @@ import { formatCoordinates } from "../../utils/coordinates/coordinates.ts";
 import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 import { isCenterFrame } from "./centerDemo.ts";
 import { chargers } from "./centerLayout.ts";
-import type { PlanNode } from "./planNode.ts";
+import type { PlanNode } from "../map/planNode.ts";
 
 const icons = {
   waypoint: Route,

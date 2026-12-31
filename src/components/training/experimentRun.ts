@@ -84,6 +84,7 @@ export interface Run {
     collisions?: number;
     support?: number;
     starved?: number;
+    connectivity?: Record<string, number>;
     controllerMs?: number;
     chains?: number;
     reyields?: number;

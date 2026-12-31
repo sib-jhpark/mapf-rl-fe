@@ -29,9 +29,9 @@ import {
   fulfillmentPlanHome,
   planPoint,
   trainingBounds,
-} from "../src/components/training/geometry.ts";
-import { PlanCamera } from "../src/components/training/planCamera.ts";
-import { planNodeAt } from "../src/components/training/planNode.ts";
+} from "../src/components/map/geometry.ts";
+import { PlanCamera } from "../src/components/map/planCamera.ts";
+import { planNodeAt } from "../src/components/map/planNode.ts";
 import {
   deliverySchedule,
   observerStats,

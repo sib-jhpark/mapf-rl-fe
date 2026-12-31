@@ -3,7 +3,7 @@ import {
   fulfillmentFrame,
   isFulfillmentClip,
 } from "./fulfillmentDemo.ts";
-import type { PlanOptions } from "./planCamera.ts";
+import type { PlanOptions } from "../map/planCamera.ts";
 import type { Quality } from "./quality.ts";
 import { centerChapter, centerFrame, isCenter } from "./centerDemo.ts";
 import type {

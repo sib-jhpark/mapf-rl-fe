@@ -1,6 +1,9 @@
-import { gridSymbol } from "./facilityLayout.ts";
-import { controlFloor } from "./controlMap.ts";
-import { trainingBounds } from "./geometry.ts";
+import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
+import { EdgeEditor } from "../map/EdgeEditor.tsx";
+import { validEdge, type Edge } from "../map/edges.ts";
+import { gridSymbol } from "../map/facilityLayout.ts";
+import { controlFloor } from "../map/controlMap.ts";
+import { trainingBounds } from "../map/geometry.ts";
 import {
   maxExperimentSide,
   maxTrainingCells,
@@ -83,6 +86,7 @@ function Mini({ grid }: { grid: Grid }) {
   }, [grid]);
   return <canvas ref={canvas} aria-hidden />;
 }
+const draftKey = "mapf:experiment-draft";
 const blank = () => ({
   name: "My map",
   rows: Array<string>(20).fill(".".repeat(32)),
@@ -114,8 +118,33 @@ export function ExperimentEditor({
   const [error, setError] = useState(""),
     [pending, setPending] = useState(false),
     [notice, setNotice] = useState("");
-  const [undo, setUndo] = useState<string[][]>([]),
-    [redo, setRedo] = useState<string[][]>([]);
+  const [edgeMode, setEdgeMode] = useState(false);
+  const [resume, setResume] = useState(() => sessionStorage.getItem(draftKey));
+  useEffect(() => {
+    if (!draft) return;
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          name: draft.name,
+          rows: draft.rows,
+          edges: draft.edges,
+          source: base && keyOf(base),
+          edgeMode,
+        }),
+      );
+    } catch {
+      setError(
+        t(
+          "초안 보관 공간이 부족합니다. JSON으로 내보내세요.",
+          "Draft storage full. Export JSON to keep edits.",
+        ),
+      );
+    }
+  }, [draft, base, edgeMode, ko]);
+  const copiedEdges = useRef<Edge[]>([]);
+  const [undo, setUndo] = useState<Grid[]>([]),
+    [redo, setRedo] = useState<Grid[]>([]);
   const drag = useRef<Point>(),
     copy = useRef<string[]>(),
     [cursor, point] = useState<Point>([0, 0]);
@@ -124,8 +153,20 @@ export function ExperimentEditor({
   }, []);
   useEffect(() => {
     if (draft && canvas.current) paint(canvas.current, draft.rows, zoom);
-  }, [draft, zoom]);
-  const start = (g: Grid, source?: Saved) => {
+  }, [draft, zoom, edgeMode]);
+  const start = (g: Grid, source?: Saved, edges = false, restoring = false) => {
+    if (
+      resume &&
+      !restoring &&
+      !window.confirm(
+        t(
+          "보관한 초안을 새 편집으로 교체할까요?",
+          "Replace the saved draft with this edit?",
+        ),
+      )
+    )
+      return;
+    setEdgeMode(edges);
     setDraft(g);
     setBase(source);
     setUndo([]);
@@ -139,15 +180,19 @@ export function ExperimentEditor({
     setBrush("#");
     setMode("pen");
   };
-  function update(rows: string[]) {
+  function update(rows: string[], edges = draft?.edges) {
     if (!draft) return;
     point(([x, y]) => [
       Math.min(rows[0].length - 1, x),
       Math.min(rows.length - 1, y),
     ]);
-    setUndo((prev) => [...prev.slice(-49), draft.rows]);
+    setUndo((prev) => [...prev.slice(-49), draft]);
     setRedo([]);
-    setDraft({ ...draft, rows });
+    setDraft({
+      ...draft,
+      rows,
+      edges: edges?.filter((e) => validEdge(rows, e)),
+    });
     setNotice("");
     setError("");
   }
@@ -157,11 +202,11 @@ export function ExperimentEditor({
       next = items.at(-1);
     if (!next) return;
     (back ? setUndo : setRedo)(items.slice(0, -1));
-    (back ? setRedo : setUndo)((prev) => [...prev, draft.rows]);
+    (back ? setRedo : setUndo)((prev) => [...prev, draft]);
     point([0, 0]);
-    setDraft({ ...draft, rows: next });
-    w(next[0].length);
-    h(next.length);
+    setDraft({ ...next, name: draft.name });
+    w(next.rows[0].length);
+    h(next.rows.length);
     setNotice("");
   }
   function coords(e: PointerEvent<HTMLCanvasElement>): Point {
@@ -194,6 +239,16 @@ export function ExperimentEditor({
       copy.current = draft!.rows
         .slice(y0, Math.max(y, b) + 1)
         .map((r) => r.slice(x0, Math.max(x, a) + 1));
+      const south = rows.length - 1 - Math.max(y, b);
+      copiedEdges.current = (draft!.edges ?? [])
+        .filter(
+          ([x, y, u, v]) =>
+            x >= x0 &&
+            y >= south &&
+            u < x0 + copy.current![0].length &&
+            v < south + copy.current!.length,
+        )
+        .map(([x, y, u, v, m]) => [x - x0, y - south, u - x0, v - south, m]);
       setMode("paste");
       return;
     }
@@ -215,7 +270,22 @@ export function ExperimentEditor({
     }
     const result = rows.map((r) => r.join(""));
     if (preview) paint(canvas.current!, result, zoom);
-    else update(result);
+    else if (mode === "paste" && copy.current) {
+      const south = rows.length - b - copy.current.length;
+      const kept = (draft!.edges ?? []).filter(
+        ([x, y, u, v]) =>
+          x < a ||
+          y < south ||
+          u >= a + copy.current![0].length ||
+          v >= south + copy.current!.length,
+      );
+      update(result, [
+        ...kept,
+        ...copiedEdges.current.map(
+          ([x, y, u, v, m]): Edge => [x + a, y + south, u + a, v + south, m],
+        ),
+      ]);
+    } else update(result);
   }
   async function submit(save: boolean) {
     if (!draft || pending) return;
@@ -243,6 +313,7 @@ export function ExperimentEditor({
           base ? "maps/" + base.mapId + "/versions" : "maps",
           { ...input, previous: base?.revision ?? 0 },
         );
+        sessionStorage.removeItem(draftKey);
         choose(map);
       }
     } catch (e) {
@@ -252,17 +323,29 @@ export function ExperimentEditor({
     }
   }
   const exit = () => {
-    if (
-      !draft ||
-      window.confirm(
-        t(
-          "편집을 종료할까요? 저장하지 않은 변경은 사라집니다.",
-          "Discard unsaved changes?",
-        ),
-      )
-    )
-      close();
+    if (!pending) close();
   };
+  function resumeDraft() {
+    try {
+      const saved = JSON.parse(resume!);
+      const source = maps.find(
+        (m) =>
+          keyOf(m) === saved.source &&
+          !maps.some((v) => v.mapId === m.mapId && v.revision > m.revision),
+      );
+      start(
+        {
+          ...checkGrid({ ...saved, name: saved.name?.trim() || "My map" }),
+          sourceMap: source?.sourceMap,
+        },
+        source,
+        !!saved.edgeMode,
+        true,
+      );
+    } catch (e) {
+      setError(String(e));
+    }
+  }
   return (
     <dialog
       className="mx-dialog mx"
@@ -273,6 +356,7 @@ export function ExperimentEditor({
       }}
     >
       <div className="mx-row">
+        <OperationsAlarms compact />
         <strong>
           {draft
             ? t("2D 관제 · 맵 제작", "2D Ops · Map editor")
@@ -297,6 +381,21 @@ export function ExperimentEditor({
           </>
         ) : (
           <>
+            {resume && (
+              <>
+                <button className="primary" onClick={resumeDraft}>
+                  {t("초안 이어서 편집", "Resume draft")}
+                </button>
+                <button
+                  onClick={() => {
+                    sessionStorage.removeItem(draftKey);
+                    setResume(null);
+                  }}
+                >
+                  {t("초안 삭제", "Discard draft")}
+                </button>
+              </>
+            )}
             <button onClick={() => file.current?.click()}>
               {t("가져오기", "Import")} JSON / .map
             </button>
@@ -310,7 +409,7 @@ export function ExperimentEditor({
                 e.target.value = "";
                 if (!f) return;
                 try {
-                  if (f.size > 2 * 1024 * 1024) throw Error("2 MiB max");
+                  if (f.size > 4 * 1024 * 1024) throw Error("4 MiB max");
                   start(importMap(f.name, await f.text()));
                 } catch (e) {
                   setError(String(e));
@@ -322,7 +421,11 @@ export function ExperimentEditor({
             </button>
           </>
         )}
-        <button onClick={exit}>{t("닫기", "Close")}</button>
+        <button disabled={pending} onClick={exit}>
+          {draft
+            ? t("초안 유지하고 닫기", "Keep draft and close")
+            : t("닫기", "Close")}
+        </button>
       </div>
       {error && <p role="alert">{error}</p>}
       {!draft ? (
@@ -356,10 +459,26 @@ export function ExperimentEditor({
                 <div className="mx-row">
                   <button onClick={() => exportGrid(m)}>JSON ↓</button>
                   <button
+                    onClick={() => {
+                      start(
+                        {
+                          name: (m.name + " copy").slice(0, 80),
+                          rows: m.rows,
+                          edges: m.edges,
+                        },
+                        undefined,
+                        true,
+                      );
+                    }}
+                  >
+                    {t("엣지 편집 복사본", "Edit edges on copy")}
+                  </button>
+                  <button
                     onClick={() =>
                       start({
                         name: (m.name + " copy").slice(0, 80),
                         rows: m.rows,
+                        edges: m.edges,
                       })
                     }
                   >
@@ -440,117 +559,138 @@ export function ExperimentEditor({
             {size(draft.rows)} m
           </div>
           <div className="mx-row">
-            {[...".#RMHW^>v<"].map((c, i) => (
-              <button
-                key={c}
-                aria-pressed={brush === c}
-                onClick={() => setBrush(c)}
-              >
-                {
-                  (ko
-                    ? [
-                        "바닥 / 지우개",
-                        "장애물",
-                        "보관랙",
-                        "이동랙",
-                        "고층랙",
-                        "작업 지점",
-                        "시작 ↑",
-                        "시작 →",
-                        "시작 ↓",
-                        "시작 ←",
-                      ]
-                    : [
-                        "Floor / Erase",
-                        "Wall",
-                        "Storage rack",
-                        "Mobile rack",
-                        "High bay",
-                        "Job",
-                        "Start ↑",
-                        "Start →",
-                        "Start ↓",
-                        "Start ←",
-                      ])[i]
-                }
-              </button>
-            ))}
-            <select
-              aria-label="Tool"
-              value={mode}
-              onChange={(e) => setMode(e.target.value)}
-            >
-              {["pen", "rect", "copy", "paste"].map((v, i) => (
-                <option
-                  disabled={v === "paste" && !copy.current}
-                  value={v}
-                  key={v}
-                >
-                  {ko
-                    ? ["선 그리기", "직사각형", "영역 복사", "붙여넣기"][i]
-                    : v}
-                </option>
-              ))}
-            </select>
-            <small>
-              X {cursor[0]} · Y {draft.rows.length - 1 - cursor[1]} · 1 m/cell
-            </small>
+            <button aria-pressed={!edgeMode} onClick={() => setEdgeMode(false)}>
+              {t("노드 편집", "Nodes")}
+            </button>
+            <button aria-pressed={edgeMode} onClick={() => setEdgeMode(true)}>
+              {t("엣지 편집", "Edges")}
+            </button>
           </div>
-          <div className="mx-scroll">
-            <canvas
-              tabIndex={0}
-              aria-label="Map grid · arrows and Space"
-              ref={canvas}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = coords(e);
-                point(drag.current);
-              }}
-              onPointerMove={(e) => {
-                const pos = coords(e);
-                point(pos);
-                if (drag.current) draw(drag.current, pos, true);
-              }}
-              onPointerUp={(e) => {
-                if (drag.current) draw(drag.current, coords(e));
-                drag.current = undefined;
-              }}
-              onPointerCancel={() => {
-                drag.current = undefined;
-                paint(canvas.current!, draft.rows, zoom);
-              }}
-              onKeyDown={(e) => {
-                const i = [
-                  "ArrowUp",
-                  "ArrowRight",
-                  "ArrowDown",
-                  "ArrowLeft",
-                  " ",
-                ].indexOf(e.key);
-                if (i < 0) return;
-                e.preventDefault();
-                if (i === 4 && draft.rows[cursor[1]]?.[cursor[0]])
-                  draw(cursor, cursor);
-                else
-                  point([
-                    Math.min(
-                      draft.rows[0].length - 1,
-                      Math.max(0, cursor[0] + [0, 1, 0, -1][i]),
-                    ),
-                    Math.min(
-                      draft.rows.length - 1,
-                      Math.max(0, cursor[1] + [-1, 0, 1, 0][i]),
-                    ),
-                  ]);
-              }}
+          {edgeMode ? (
+            <EdgeEditor
+              grid={draft}
+              zoom={zoom}
+              ko={ko}
+              change={(edges) => update(draft.rows, edges)}
             />
-          </div>
+          ) : (
+            <>
+              <div className="mx-row">
+                {[...".#RMHW^>v<"].map((c, i) => (
+                  <button
+                    key={c}
+                    aria-pressed={brush === c}
+                    onClick={() => setBrush(c)}
+                  >
+                    {
+                      (ko
+                        ? [
+                            "바닥 / 지우개",
+                            "장애물",
+                            "보관랙",
+                            "이동랙",
+                            "고층랙",
+                            "작업 지점",
+                            "시작 ↑",
+                            "시작 →",
+                            "시작 ↓",
+                            "시작 ←",
+                          ]
+                        : [
+                            "Floor / Erase",
+                            "Wall",
+                            "Storage rack",
+                            "Mobile rack",
+                            "High bay",
+                            "Job",
+                            "Start ↑",
+                            "Start →",
+                            "Start ↓",
+                            "Start ←",
+                          ])[i]
+                    }
+                  </button>
+                ))}
+                <select
+                  aria-label="Tool"
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value)}
+                >
+                  {["pen", "rect", "copy", "paste"].map((v, i) => (
+                    <option
+                      disabled={v === "paste" && !copy.current}
+                      value={v}
+                      key={v}
+                    >
+                      {ko
+                        ? ["선 그리기", "직사각형", "영역 복사", "붙여넣기"][i]
+                        : v}
+                    </option>
+                  ))}
+                </select>
+                <small>
+                  X {cursor[0]} · Y {draft.rows.length - 1 - cursor[1]} · 1
+                  m/cell
+                </small>
+              </div>
+              <div className="mx-scroll">
+                <canvas
+                  tabIndex={0}
+                  aria-label="Map grid · arrows and Space"
+                  ref={canvas}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    drag.current = coords(e);
+                    point(drag.current);
+                  }}
+                  onPointerMove={(e) => {
+                    const pos = coords(e);
+                    point(pos);
+                    if (drag.current) draw(drag.current, pos, true);
+                  }}
+                  onPointerUp={(e) => {
+                    if (drag.current) draw(drag.current, coords(e));
+                    drag.current = undefined;
+                  }}
+                  onPointerCancel={() => {
+                    drag.current = undefined;
+                    paint(canvas.current!, draft.rows, zoom);
+                  }}
+                  onKeyDown={(e) => {
+                    const i = [
+                      "ArrowUp",
+                      "ArrowRight",
+                      "ArrowDown",
+                      "ArrowLeft",
+                      " ",
+                    ].indexOf(e.key);
+                    if (i < 0) return;
+                    e.preventDefault();
+                    if (i === 4 && draft.rows[cursor[1]]?.[cursor[0]])
+                      draw(cursor, cursor);
+                    else
+                      point([
+                        Math.min(
+                          draft.rows[0].length - 1,
+                          Math.max(0, cursor[0] + [0, 1, 0, -1][i]),
+                        ),
+                        Math.min(
+                          draft.rows.length - 1,
+                          Math.max(0, cursor[1] + [-1, 0, 1, 0][i]),
+                        ),
+                      ]);
+                  }}
+                />
+              </div>
+            </>
+          )}
           <small role="status">
             {notice ||
-              t(
-                "드래그로 편집 · 방향키로 이동 · Space로 배치 · 북쪽이 위",
-                "Drag to draw · Arrows to navigate · Space to place · North up",
-              )}
+              (!edgeMode &&
+                t(
+                  "드래그로 편집 · 방향키로 이동 · Space로 배치 · 북쪽이 위",
+                  "Drag to draw · Arrows to navigate · Space to place · North up",
+                ))}
           </small>
         </>
       )}

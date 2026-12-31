@@ -9,7 +9,7 @@ import {
 import {
   overviewCellPixels,
   trainingBounds,
-} from "../src/components/training/geometry.ts";
+} from "../src/components/map/geometry.ts";
 import { adaptTrajectory } from "../src/contracts/adapters/localTraining.ts";
 
 test("experiment rows preserve outer walls, racks, and north-up coordinates", () => {
@@ -94,4 +94,66 @@ test("overview textures cover the 2x detail threshold and respect the previous c
   assert.equal(overviewCellPixels(9, 1), 18);
   assert.equal(overviewCellPixels(5.14, 2), 36);
   assert.equal(overviewCellPixels(60, 2), 36);
+});
+
+test("edge drag, area reversal, discontinuities and JSON round trips", async () => {
+  const { editEdges, connectivity } = await import(
+    "../src/components/map/edges.ts"
+  );
+  const grid = { name: "paired lanes", rows: [">..W", ">..W"] };
+  grid.edges = editEdges(grid, [0, 0], [3, 1], 1, "horizontal");
+  assert.equal(grid.edges.length, 6);
+  assert.equal(connectivity(grid).marked.length, 2);
+  grid.edges = editEdges(grid, [3, 0], [0, 0], "reverse", "line");
+  assert.equal(connectivity(grid).cells.length, 0);
+  grid.edges = editEdges(grid, [0, 0], [3, 1], 0, "both");
+  assert.equal(grid.edges.length, 10);
+  assert.equal(connectivity(grid).cells.length, 7);
+  const json = JSON.stringify({
+    ...grid,
+    contractVersion: "1.0.0",
+    resolutionMeters: 1,
+  });
+  assert.deepEqual(importMap("lanes.json", json), grid);
+  assert.throws(() =>
+    checkGrid({ ...grid, edges: [grid.edges[0], grid.edges[0]] }),
+  );
+  assert.throws(() => checkGrid({ ...grid, edges: [[0, 0, 2, 0, 1]] }));
+  assert.deepEqual(editEdges(grid, [0, 0], [3, 1], 3, "both"), []);
+});
+
+test("live incoming and outgoing links match editor rules and default to two-way", async () => {
+  const { deriveMapTopology } = await import("../src/utils/map/topology.ts");
+  const { nodeLinks } = await import("../src/components/map/edges.ts");
+  const edges = [
+    [0, 0, 1, 0, 2],
+    [1, 0, 2, 0, 0],
+  ];
+  const graph = deriveMapTopology(
+    {
+      widthCells: 3,
+      heightCells: 2,
+      resolutionMeters: 1,
+      origin: { xMeters: 0, yMeters: 0 },
+      cells: [0, 0, 0, 0, 0, 0],
+    },
+    edges,
+  );
+  assert.deepEqual(nodeLinks({ rows: ["...", "..."], edges }, [1, 0]), [
+    3,
+    0,
+    null,
+    1,
+  ]);
+  assert.deepEqual(
+    graph.nodeOutgoingEdges
+      .get(1)
+      .map((e) => e.toNodeId)
+      .sort(),
+    [0, 4],
+  );
+  assert.deepEqual(
+    graph.nodeIncomingEdges.get(1).map((e) => e.fromNodeId),
+    [4],
+  );
 });

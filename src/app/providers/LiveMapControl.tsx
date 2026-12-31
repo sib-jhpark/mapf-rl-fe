@@ -59,6 +59,8 @@ export function LiveMapControl({ children }: { children: React.ReactNode }) {
       document.getElementById("map-preset-select")?.focus(),
     );
   };
+  const recoveringEdges =
+    state?.phase === "FAILED" && state.error?.startsWith("EDGE_UPDATE:");
   const phaseLabel = state
     ? {
         ACTIVE: language === "ko" ? "연결 확인 중" : "Checking connection",
@@ -182,14 +184,22 @@ export function LiveMapControl({ children }: { children: React.ReactNode }) {
             }}
           >
             <h2 id="map-confirm-title" className="text-lg font-semibold">
-              {language === "ko"
-                ? "맵 변경 및 작업 초기화"
-                : "Change map and reset work"}
+              {recoveringEdges
+                ? language === "ko"
+                  ? "이전 통행 규칙 복구"
+                  : "Restore previous routing"
+                : language === "ko"
+                  ? "맵 변경 및 작업 초기화"
+                  : "Change map and reset work"}
             </h2>
             <p id="map-confirm-description" className="mt-3">
-              {language === "ko"
-                ? "선택한 맵의 오더·작업 이력·예약·적재·실행 상태를 삭제합니다. 등록 로봇은 보존하고 시작 위치·초기 배터리로 되돌립니다."
-                : "Delete the selected map's orders, history, reservations, cargo and execution state. Registered robots are preserved and return to starting positions with initial battery."}
+              {recoveringEdges
+                ? language === "ko"
+                  ? "작업 이력을 유지하고 기존 규칙으로 재시작합니다."
+                  : "Restart with the last confirmed rules and preserve order history."
+                : language === "ko"
+                  ? "선택한 맵의 오더·작업 이력·예약·적재·실행 상태를 삭제합니다. 등록 로봇은 보존하고 시작 위치·초기 배터리로 되돌립니다."
+                  : "Delete the selected map's orders, history, reservations, cargo and execution state. Registered robots are preserved and return to starting positions with initial battery."}
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
@@ -203,9 +213,13 @@ export function LiveMapControl({ children }: { children: React.ReactNode }) {
                 className="rounded-lg bg-[#0071E3] px-4 py-2 text-white"
                 onClick={() => void submitActivation()}
               >
-                {language === "ko"
-                  ? "초기화하고 맵 변경"
-                  : "Reset and change map"}
+                {recoveringEdges
+                  ? language === "ko"
+                    ? "복구"
+                    : "Restore"
+                  : language === "ko"
+                    ? "초기화하고 맵 변경"
+                    : "Reset and change map"}
               </button>
             </div>
           </div>

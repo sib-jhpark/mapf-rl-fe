@@ -4,13 +4,13 @@ import {
   maxTrainingRobots,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import { scenePosition } from "../map/three/coordinates.ts";
+import { scenePosition } from "./three/coordinates.ts";
 import type { trainingBounds } from "./geometry.ts";
 import {
   pickVehicle,
   vehicleHeights,
   type ProjectedVehicle,
-} from "./observerProjection.ts";
+} from "../training/observerProjection.ts";
 
 // Project once per submitted frame. Only transform visible DOM pins, without
 // querying layout, raycasting the warehouse or scheduling another frame loop.
@@ -162,10 +162,11 @@ export function fleetMarkers(
       const pin = pins[index],
         text =
           (robot.held ? "!" : "") +
-          (fc ? starts[slot].id : String(slot + 1).padStart(2, "0"));
+          (frame.robotIds?.[slot] ??
+            (fc ? starts[slot].id : String(slot + 1).padStart(2, "0")));
       const style =
         (fc ? "amr-pin fc-pin " : "amr-pin ") +
-        (slot === selected ? " is-selected" : "") +
+        (!frame.noSelection && slot === selected ? " is-selected" : "") +
         (robot.held ? " is-held" : "");
       if (pin.textContent !== text) pin.textContent = text;
       if (pin.className !== style) pin.className = style;

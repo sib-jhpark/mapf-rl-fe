@@ -1,4 +1,4 @@
-import { dock, operator } from "./facilityPaint.ts";
+import { dock, operator } from "../map/facilityPaint.ts";
 import {
   W,
   H,

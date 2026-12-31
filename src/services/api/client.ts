@@ -7,7 +7,12 @@ import {
   isLiveMapAvailable,
   mapGenerationHeaders,
 } from "../maps/mapGeneration.ts";
-import type { LocalMapState } from "../../contracts/local-map-control.generated.ts";
+import { checkEdges } from "../../components/map/edges.ts";
+import type {
+  LocalMapState,
+  LocalEdgeApproval,
+  LocalEdgeSnapshot,
+} from "../../contracts/local-map-control.generated.ts";
 import { adaptMotionProfiles } from "../../contracts/adapters/motionProfile.ts";
 import type {
   MotionProfilesOutcome,
@@ -219,6 +224,54 @@ export class CoreApiClient {
         return null;
       throw err;
     }
+  }
+
+  async liveEdges() {
+    const data = (await this.getJson("/api/v1/local-maps/edges", {
+      signal: AbortSignal.timeout(5000),
+    })) as LocalEdgeSnapshot;
+    if (
+      data.contractVersion !== "1.0.0" ||
+      !Number.isInteger(data.generation) ||
+      !Array.isArray(data.busy) ||
+      !Array.isArray(data.history) ||
+      !Array.isArray(data.rows) ||
+      !data.rows.length ||
+      data.rows.length > 256 ||
+      data.rows.some(
+        (row) =>
+          typeof row !== "string" ||
+          !/^[.#]{1,256}$/.test(row) ||
+          row.length !== data.rows[0].length,
+      )
+    )
+      throw new Error("Invalid live edge snapshot");
+    for (const v of data.history) {
+      if (!Number.isInteger(v.generation) || typeof v.approvedAt !== "string")
+        throw new Error("Invalid edge revision");
+      checkEdges(data.rows, v.edges);
+    }
+    return data;
+  }
+
+  async applyLiveEdges(
+    mapId: string,
+    generation: number,
+    edges: LocalEdgeApproval["edges"],
+  ) {
+    const requestId = crypto.randomUUID();
+    await this.postMutation(
+      this.baseUrl + "/api/v1/local-maps/edges",
+      {
+        contractVersion: "1.0.0",
+        mapId,
+        generation,
+        requestId,
+        edges,
+        approve: "APPLY_EDGES",
+      } satisfies LocalEdgeApproval,
+      { requestId, timeoutMs: 10000 },
+    );
   }
 
   async activateLocalMap(

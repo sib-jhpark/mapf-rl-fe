@@ -47,6 +47,8 @@ export interface StationPose {
   boxY: number;
 }
 export interface TrainingFrame {
+  robotIds?: string[];
+  noSelection?: boolean;
   cargo?: PayloadPose[];
   conveyors?: StationPose[];
   cartons?: number[];

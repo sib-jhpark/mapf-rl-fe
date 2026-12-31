@@ -1,4 +1,4 @@
-import { drawMapNode } from "../map/drawMapNode.ts";
+import { drawMapNode } from "./drawMapNode.ts";
 import type { FacilityLayout } from "./facilityLayout.ts";
 
 type Brush = CanvasRenderingContext2D;

@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
-import { labYaw, type trainingBounds } from "./geometry.ts";
+import { labYaw, type trainingBounds } from "../map/geometry.ts";
 
 type Bounds = ReturnType<typeof trainingBounds>;
 type Parts = THREE.BufferGeometry[];

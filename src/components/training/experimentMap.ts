@@ -3,7 +3,24 @@ import {
   maxExperimentSide,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-export type Grid = { name: string; rows: string[] };
+import { checkEdges, type Edge } from "../map/edges.ts";
+export type SourceMap = {
+  mapId: string;
+  revision: number;
+  generation: number;
+  stations: {
+    column: number;
+    row: number;
+    type: "pick" | "place" | "charger";
+  }[];
+  buffers: { column: number; row: number }[];
+};
+export type Grid = {
+  name: string;
+  rows: string[];
+  edges?: Edge[];
+  sourceMap?: SourceMap;
+};
 export type Saved = Grid & {
   mapId: string;
   revision: number;
@@ -12,12 +29,15 @@ export type Saved = Grid & {
 };
 export function experimentViews({
   builtin,
+  sourceMap,
   rows,
-}: Pick<Saved, "builtin" | "rows">) {
+}: Pick<Saved, "builtin" | "rows" | "sourceMap">) {
   // The classic plan can draw sparse grids. The 3D warehouse allocates the full rectangle.
   return {
-    classic: builtin,
-    spatial: builtin && rows.length * rows[0].length <= maxTrainingCells,
+    classic: builtin || !!sourceMap,
+    spatial:
+      (builtin || !!sourceMap || rows.some((row) => /[RMH]/.test(row))) &&
+      rows.length * rows[0].length <= maxTrainingCells,
   };
 }
 export type Point = [number, number];
@@ -29,6 +49,8 @@ export interface Preview {
   addedGoals: number;
   capacity: number;
   isolated: number;
+  unreachable?: number[];
+  noReturn?: number[];
 }
 export const keyOf = (m: { mapId: string; revision: number }) =>
   m.mapId + "/" + m.revision;
@@ -51,7 +73,12 @@ export function checkGrid(grid: Grid) {
     )
   )
     throw Error(`Invalid grid (1–${maxExperimentSide})`);
-  return { name: grid.name, rows: grid.rows };
+  if (grid.edges !== undefined) checkEdges(grid.rows, grid.edges);
+  return {
+    name: grid.name,
+    rows: grid.rows,
+    ...(grid.edges?.length ? { edges: grid.edges } : {}),
+  };
 }
 export function importMap(file: string, text: string): Grid {
   const name = file.replace(/\.[^.]+$/, "");
@@ -112,11 +139,11 @@ export function download(file: string, content: string) {
 export function exportGrid(grid: Grid) {
   download(
     grid.name + ".json",
-    JSON.stringify(
-      { contractVersion: "1.0.0", resolutionMeters: 1, ...checkGrid(grid) },
-      null,
-      2,
-    ),
+    JSON.stringify({
+      contractVersion: "1.0.0",
+      resolutionMeters: 1,
+      ...checkGrid(grid),
+    }),
   );
 }
 // Keep the exact raster bounds, even when the outer rows are all walls.

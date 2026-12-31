@@ -1,17 +1,17 @@
 import * as THREE from "three/webgpu";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { hiddenBody } from "./silhouette.ts";
-import { chassisPlates } from "./chassisPlates.ts";
+import { hiddenBody } from "../training/silhouette.ts";
+import { chassisPlates } from "../training/chassisPlates.ts";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   maxTrainingRobots,
   type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import { scenePosition } from "../map/three/coordinates.ts";
-import { release } from "../map/three/scene.ts";
+import { scenePosition } from "./three/coordinates.ts";
+import { release } from "./three/release.ts";
 import { labYaw, type trainingBounds } from "./geometry.ts";
-import { isCenterFrame } from "./centerDemo.ts";
+import { isCenterFrame } from "../training/centerDemo.ts";
 
 // The small on-screen silhouette retains the GLB footprint, two-tone shell,
 // scanner belt and deck. One vertex-coloured draw serves every distant AMR.
@@ -61,13 +61,19 @@ function footprint() {
 
 // One instance buffer per model primitive shared by every AMR. The mesh is
 // visual only; kinematics, permissions and dimensions used by the lab are unchanged.
-export async function loadFleet(signal: AbortSignal) {
-  const response = await fetch("/models/training-amr.glb", { signal });
+let modelBytes: Promise<ArrayBuffer> | undefined;
+async function readModel() {
+  const response = await fetch("/models/training-amr.glb");
   if (!response.ok) throw new Error("Missing MiR250 geometry");
-  const { scene } = await new GLTFLoader().parseAsync(
-    await response.arrayBuffer(),
-    "",
-  );
+  return response.arrayBuffer();
+}
+export async function loadFleet(signal: AbortSignal) {
+  const bytes = await (modelBytes ??= readModel().catch((error) => {
+    modelBytes = undefined;
+    throw error;
+  }));
+  if (signal.aborted) return;
+  const { scene } = await new GLTFLoader().parseAsync(bytes.slice(0), "");
   if (signal.aborted) {
     release(scene);
     return;

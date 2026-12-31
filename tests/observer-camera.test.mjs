@@ -3,7 +3,7 @@ import test from "node:test";
 import { PerspectiveCamera } from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { scenePosition } from "../src/components/map/three/coordinates.ts";
-import { trainingBounds } from "../src/components/training/geometry.ts";
+import { trainingBounds } from "../src/components/map/geometry.ts";
 import {
   bindCamera,
   floorShot,
@@ -11,7 +11,7 @@ import {
   rackHeight,
   cameraClearance,
 } from "../src/components/training/tracking.ts";
-import { retainWarehouse } from "../src/components/training/trainingScene.ts";
+import { retainWarehouse } from "../src/components/map/mapScene.ts";
 
 test("Live follow updates the camera without queuing a second draw", () => {
   const canvas = new EventTarget();

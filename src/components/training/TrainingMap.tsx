@@ -1,7 +1,10 @@
+import { viewMemory } from "../map/viewMemory.ts";
+import { trainingBounds } from "../map/geometry.ts";
+import { planNodeAt } from "../map/planNode.ts";
 import { Info } from "lucide-react";
 import type { experimentViews } from "./experimentMap.ts";
 import { fulfillmentPreview } from "./fulfillmentDemo.ts";
-import { facilityLayout } from "./facilityLayout.ts";
+import { facilityLayout } from "../map/facilityLayout.ts";
 import { starts } from "../../domain/map/fulfillment.ts";
 import { drawPlanSample } from "./centerPaint.ts";
 import { MapGuide } from "../map/MapGuide.tsx";
@@ -31,10 +34,10 @@ import {
   poseAt,
   type Display,
 } from "./playback.ts";
-import { openPlan } from "./trainingPlan.ts";
+import { openPlan } from "../map/mapPlan.ts";
 import { PlanNodeInspector } from "./PlanNodeInspector.tsx";
-import type { PlanNode } from "./planNode.ts";
-import { trainingViewport } from "./trainingViewport.ts";
+import type { PlanNode } from "../map/planNode.ts";
+import { sceneFactory, trainingViewport } from "../map/mapViewport.ts";
 import { distributionPreview } from "./centerDemo.ts";
 import { centerCount, centerZones } from "./centerLayout.ts";
 import {
@@ -107,6 +110,7 @@ export function TrainingMap({
     labels: true,
     goals: true,
     trails: false,
+    edges: true,
   });
   const [zoom, setZoom] = useState(100);
   const [viewNotice, setViewNotice] = useState<{
@@ -149,6 +153,28 @@ export function TrainingMap({
   const current = playing ? sample : (shown?.frame ?? packet?.frame);
   const facilities = current && facilityLayout(current.free);
   const slot = current?.robots[selected] ? selected : 0;
+  const savedView = current && viewMemory(current.free);
+  useEffect(() => {
+    if (!current || !savedView) return;
+    if (has3D && savedView.spatial) setSpatial(true);
+    if (savedView.node !== undefined) {
+      const b = trainingBounds(current.free),
+        id = savedView.node;
+      setNode(
+        planNodeAt(b, current.free, false, {
+          x: (id % b.widthCells) + 0.5,
+          y: b.heightCells - 0.5 - Math.floor(id / b.widthCells),
+        }),
+      );
+    }
+  }, [savedView]);
+  function inspectNode(n?: PlanNode) {
+    const f =
+      settings.current.clip?.free ?? settings.current.packet?.frame.free;
+    const v = f && viewMemory(f);
+    if (v) v.node = n?.id;
+    setNode(n);
+  }
 
   function load(source: Source, generation = 0) {
     setFps(0);
@@ -380,35 +406,14 @@ export function TrainingMap({
         setFollow(false);
         setLow(false);
       },
-      setNode,
+      inspectNode,
       setHovered,
     );
     display.current = plan;
     setBackend(plan.backend);
     const viewport = trainingViewport(
       plan,
-      async (owner, lost, forceWebGL) => {
-        const { openTrainingScene } = await import("./trainingScene.ts");
-        if (owner.aborted) return;
-        // A lost WebGPU device needs a fresh canvas for its WebGL fallback.
-        const canvas = document.createElement("canvas");
-        const pins = document.createElement("div");
-        pins.className = "amr-pins";
-        pins.setAttribute("aria-hidden", "true");
-        host.append(canvas, pins);
-        owner.addEventListener("abort", () => host.replaceChildren(), {
-          once: true,
-        });
-        return openTrainingScene(
-          canvas,
-          owner,
-          lost,
-          requestDraw,
-          pins,
-          selectRobot,
-          forceWebGL,
-        );
-      },
+      sceneFactory(host, requestDraw, selectRobot),
       () => {
         refresh.current = true;
         requestDraw();
@@ -632,6 +637,7 @@ export function TrainingMap({
     setHovered(undefined);
     if (view !== "control") setNode(undefined);
     if (view !== "3D") setControl(view === "control");
+    if (savedView) savedView.spatial = view === "3D";
     setSpatial(view === "3D");
     setViewNotice(undefined);
   }

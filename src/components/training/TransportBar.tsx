@@ -87,7 +87,7 @@ type Props = Transport & {
   ko: boolean;
   frame?: TrainingFrame | null;
   clip?: Trajectory;
-  trainingOpen: boolean;
+  trainingOpen?: boolean;
   openTraining: () => void;
   deliveries?: number[];
   backend: string;
@@ -188,16 +188,18 @@ export function TransportBar({
         {backend}
         {clip && !stopped && fps > 0 && " · " + fps + " fps"}
       </span>
-      <button
-        className="oh-details"
-        aria-label={details}
-        title={details}
-        aria-expanded={trainingOpen}
-        onClick={openTraining}
-      >
-        <SlidersHorizontal size={15} />
-        <span>{ko ? "학습 설정" : "Training"}</span>
-      </button>
+      {trainingOpen !== undefined && (
+        <button
+          className="oh-details"
+          aria-label={details}
+          title={details}
+          aria-expanded={trainingOpen}
+          onClick={openTraining}
+        >
+          <SlidersHorizontal size={15} />
+          <span>{ko ? "학습 설정" : "Training"}</span>
+        </button>
+      )}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { scenePosition } from "../map/three/coordinates.ts";
-import type { trainingBounds } from "./geometry.ts";
+import type { trainingBounds } from "../map/geometry.ts";
 import { angleBetween } from "./playback.ts";
 import { isCenterFrame, type Handling } from "./centerDemo.ts";
 import {

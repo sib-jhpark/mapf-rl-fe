@@ -30,6 +30,8 @@ import type {
   IncidentActionRequest,
   MutationOperation,
 } from "../../domain/mutation/types.ts";
+import { useLiveMapControl } from "./LiveMapControl.tsx";
+import type { Edge } from "../../components/map/edges.ts";
 import { deriveMapTopology } from "../../utils/map/topology.ts";
 import {
   NormalizedProblem,
@@ -91,6 +93,7 @@ export interface NodeCommand {
   error?: string;
 }
 export interface OperationsContextType {
+  edgeRules?: Edge[];
   clickNode: (nodeId: number) => Promise<void>;
   nodeConfirmation: { robotId: string; nodeId: number } | null;
   confirmNodeCommand: () => Promise<void>;
@@ -268,11 +271,40 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   }, []);
 
-  // Derive topology graph from map
+  // Only committed rules belong in the live graph. Fixtures keep their demo topology.
+  const { state: liveState } = useLiveMapControl();
+  const liveId = liveState?.activeMapId,
+    generation = liveState?.generation;
+  const [rules, setRules] = useState<Edge[]>();
+  useEffect(() => {
+    if (!liveId) return;
+    let stopped = false;
+    setRules(undefined);
+    void defaultApiClient
+      .liveEdges()
+      .then((data) => {
+        if (stopped || data.mapId !== liveId || data.generation !== generation)
+          return;
+        const edges = data.history.at(-1)?.edges ?? [];
+        setRules(edges);
+      })
+      .catch(() => {
+        /* Older local servers do not expose the editor. */
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [liveId, generation]);
   const topology = useMemo(() => {
-    if (!reconState.snapshot?.map) return null;
-    return deriveMapTopology(reconState.snapshot.map);
-  }, [reconState.snapshot?.map]);
+    const map = reconState.snapshot?.map;
+    if (!map) return null;
+    return deriveMapTopology(
+      map,
+      transportMode !== "FIXTURE_STREAM" && map.mapId === liveId
+        ? rules
+        : undefined,
+    );
+  }, [reconState.snapshot?.map, liveId, rules, transportMode]);
 
   /**
    * Dispatches queued events to the reducer at 10Hz (100ms interval).
@@ -1334,6 +1366,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
         robotPlacementClick,
         selectedNode,
         topology,
+        edgeRules: transportMode === "FIXTURE_STREAM" ? undefined : rules,
         fleetScale,
         setFleetScale,
         isSimulatingMotion,

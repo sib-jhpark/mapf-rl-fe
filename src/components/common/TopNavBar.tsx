@@ -147,7 +147,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
               { id: "operations", label: t("navOperations") },
               { id: "orders", label: t("navOrders") },
               { id: "scenarios", label: t("navScenarios") },
-              { id: "policies", label: t("navPolicies") },
+
               { id: "events", label: t("navEvents") },
               {
                 id: "motion",
@@ -197,7 +197,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
           <option value="operations">{t("navOperations")}</option>
           <option value="orders">{t("navOrders")}</option>
           <option value="scenarios">{t("navScenarios")}</option>
-          <option value="policies">{t("navPolicies")}</option>
+
           <option value="events">{t("navEvents")}</option>
           <option value="motion">
             {language === "ko" ? "속도 프로파일" : "Motion profiles"}

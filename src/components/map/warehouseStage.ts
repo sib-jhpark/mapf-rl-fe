@@ -1,16 +1,19 @@
 import { fulfillmentCells } from "../../domain/map/fulfillment.ts";
-import { fulfillmentFixtures } from "./fulfillmentStage.ts";
-import { paintFulfillment } from "./fulfillmentPaint.ts";
+import { fulfillmentFixtures } from "../training/fulfillmentStage.ts";
+import { paintFulfillment } from "../training/fulfillmentPaint.ts";
+import { paintEdges } from "./edges.ts";
+import { grids } from "../training/experimentMap.ts";
+import { facilityLayout } from "./facilityLayout.ts";
 import * as THREE from "three/webgpu";
 import { maxTrainingCells } from "../../contracts/adapters/localTraining.ts";
-import { scenePosition } from "../map/three/coordinates.ts";
+import { scenePosition } from "./three/coordinates.ts";
 import type { WarehouseAssets } from "./warehouseAssets.ts";
-import { rackHeight } from "./tracking.ts";
+import { rackHeight } from "../training/tracking.ts";
 import { trainingBounds } from "./geometry.ts";
-import { paintLoops, previewGeometry } from "./previewLanes.ts";
-import { equipmentAt, lines } from "./centerLayout.ts";
-import { paintCenter } from "./centerPaint.ts";
-import { centerFixtures } from "./centerEquipment.ts";
+import { paintLoops, previewGeometry } from "../training/previewLanes.ts";
+import { equipmentAt, lines } from "../training/centerLayout.ts";
+import { paintCenter } from "../training/centerPaint.ts";
+import { centerFixtures } from "../training/centerEquipment.ts";
 
 type Brush = CanvasRenderingContext2D;
 
@@ -287,7 +290,9 @@ export function createTrainingWarehouse(
   const { widthCells: w, heightCells: h } = map;
   const group = new THREE.Group();
   group.name = "AMR training warehouse";
-  const fulfillment = free === fulfillmentCells;
+  const layout = facilityLayout(free);
+  const fulfillment =
+    free === fulfillmentCells || layout?.profile === "fulfillment";
   if (!fulfillment && w * h > maxTrainingCells)
     throw new RangeError("Training floor exceeds the warehouse display budget");
   const cells = new Uint8Array(w * h);
@@ -300,6 +305,25 @@ export function createTrainingWarehouse(
   const preview = demo && previewGeometry(w, h, occupied);
   const slab = floor(w, h, occupied, preview, assets, center, fulfillment);
   group.add(slab);
+  // Share the north-up editor artwork and keep the edge layer independent of lighting.
+  const grid = grids.get(free);
+  let edgeLayer: THREE.Mesh | undefined;
+  if (grid && (grid.edges?.length || grid.sourceMap)) {
+    const size = Math.min(40, Math.floor(2048 / Math.max(w, h)));
+    const ctx = brush(w * size, h * size);
+    paintEdges(ctx, grid, size, { all: true });
+    edgeLayer = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({
+        map: texture(ctx),
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    edgeLayer.rotation.x = -Math.PI / 2;
+    edgeLayer.position.y = 0.008;
+    group.add(edgeLayer);
+  }
   const steel = new Batch(),
     wood = new Batch(),
     cartons = new Batch();
@@ -307,6 +331,23 @@ export function createTrainingWarehouse(
   if (preview) serviceWalk(steel);
   if (center) centerFixtures(group, steel, cartons);
   if (fulfillment) fulfillmentFixtures(steel, wood, cartons);
+  if (layout?.profile === "grid") {
+    for (const [index, type] of layout.symbols) {
+      const tint = {
+        pick: 0xfbbf24,
+        place: 0x22d3ee,
+        buffer: 0xa78bfa,
+        charger: 0x4ade80,
+      }[type as "pick" | "place" | "buffer" | "charger"];
+      if (!tint) continue;
+      const x = (index % w) + 0.5 - w / 2,
+        z = Math.floor(index / w) + 0.5 - h / 2;
+      for (const d of [-0.41, 0.41]) {
+        steel.box(tint, x + d, 0.014, z, 0.068, 0.024, 0.89);
+        steel.box(tint, x, 0.014, z + d, 0.89, 0.024, 0.068);
+      }
+    }
+  }
   const rng = randomStream();
   const upright = 0x415269,
     rail = 0x457aab,
@@ -321,7 +362,25 @@ export function createTrainingWarehouse(
         continue;
       const x = col + 0.5 - w / 2,
         z = row + 0.5 - h / 2;
-      const height = rackHeight;
+      const symbol = layout?.symbols.get(row * w + col);
+      if (layout?.profile === "grid" && !symbol) {
+        steel.box(0x64748b, x, 0.59, z, 0.98, 1.18, 0.98);
+        continue;
+      }
+      if (symbol === "mobileRack") {
+        for (const d of [-0.38, 0.38])
+          for (const e of [-0.38, 0.38])
+            steel.box(0x0f766e, x + d, 0.5, z + e, 0.06, 1, 0.06);
+        for (const y of [0.16, 0.54, 0.94])
+          steel.box(0x14b8a6, x, y, z, 0.88, 0.07, 0.88);
+        continue;
+      }
+      const height = symbol === "highBay" ? rackHeight + 1.5 : rackHeight;
+      if (symbol === "highBay")
+        for (const y of [rackHeight, rackHeight + 0.7]) {
+          steel.box(0x2563eb, x, y, z, 0.92, 0.08, 0.9);
+          cartons.box(0xe6bc81, x, y + 0.3, z, 0.7, 0.5, 0.72);
+        }
       steel.box(slate, x, 0.047, z, 0.93, 0.094, 0.925);
       for (const sign of [-1, 1]) {
         const px = x + sign * 0.449;
@@ -514,7 +573,7 @@ export function createTrainingWarehouse(
     () =>
       new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.88 }),
   );
-  return { group, roof, yard, concrete: slab.material };
+  return { group, roof, yard, edgeLayer, concrete: slab.material };
 }
 
 // Beyond the simulation boundary all dimensions are scenery in metres.

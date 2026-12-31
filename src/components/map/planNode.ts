@@ -28,7 +28,7 @@ import {
   equipmentAt,
   lines,
   tableY,
-} from "./centerLayout.ts";
+} from "../training/centerLayout.ts";
 
 export type PlanNode = GridCell &
   Point2D & {
@@ -94,7 +94,13 @@ export function planNodeAt(
     ...(rack && { rack }),
   };
   if (layout?.profile === "grid") {
-    if (symbol === "place") node.type = "place";
+    if (
+      symbol === "place" ||
+      symbol === "pick" ||
+      symbol === "charger" ||
+      symbol === "buffer"
+    )
+      node.type = symbol;
     if (!traversable && !rack) node.type = "pillar";
     return node;
   }
