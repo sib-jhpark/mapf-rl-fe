@@ -261,11 +261,14 @@ export function OfflineBaselines({
                   ? "MBRL G" + policy.generation
                   : "MBRL";
             const failed = row && row.status !== "COMPLETED" && !busy;
+            const reason = row?.error && experimentError(row.error, ko);
             const state =
               progress?.method === id
                 ? t("측정 중", "Running")
                 : failed
-                  ? experimentStatus(row.status, ko)
+                  ? reason && reason !== row.error
+                    ? reason
+                    : experimentStatus(row.status, ko)
                   : undefined;
             return (
               <tr key={id} data-selected={checked} aria-disabled={unavailable}>
@@ -308,7 +311,7 @@ export function OfflineBaselines({
                     </span>
                   </label>
                 </th>
-                <td title={row?.error ?? stored?.measuredAt}>
+                <td title={reason || stored?.measuredAt}>
                   {stored ? num(stored.capa) : (state ?? "—")}
                   {stored && state && (
                     <small className="policy-state">{state}</small>

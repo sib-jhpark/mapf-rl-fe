@@ -93,7 +93,9 @@ function Summary({
                     : r.status
                       ? experimentStatus(r.status, ko)
                       : t("미측정", "Not measured")}
-                  {r.error && <div role="alert">{r.error}</div>}
+                  {r.error && (
+                    <div role="alert">{experimentError(r.error, ko)}</div>
+                  )}
                 </td>
                 {ref != null && (
                   <td>

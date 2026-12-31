@@ -61,6 +61,17 @@ export function motionKey(motion?: Motion) {
 }
 
 export function experimentError(message: string, ko: boolean) {
+  switch (message) {
+    case "PlanningTimeout":
+    case "BUDGET":
+      return ko ? "탐색 한도 초과" : "Search limit reached";
+    case "WALL_BUDGET_EXCEEDED":
+      return ko ? "계산 시간 초과" : "Compute time exceeded";
+    case "PRIORITIES_FAILED":
+    case "NoSolution":
+    case "EXHAUSTED":
+      return ko ? "경로 탐색 실패" : "No route found";
+  }
   if (
     !message.includes("unsafe warehouse unit profile") &&
     !message.includes("warehouse unit motion failed to arrive")
