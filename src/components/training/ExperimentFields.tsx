@@ -79,7 +79,7 @@ export function ExperimentFields({
         checked={settings.fast}
         onChange={(e) => change({ fast: e.target.checked })}
       />
-      {t("고속 · 관전 및 재생 기록 생략", "Fast · no live or replay")}
+      {t("고속 · 위치 표시 및 녹화 생략", "Fast · no positions or replay")}
     </label>
   );
   const firstOrders = preview && (

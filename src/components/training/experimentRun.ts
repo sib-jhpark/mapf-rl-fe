@@ -123,6 +123,7 @@ export interface Run {
     generation: number;
     parentGeneration?: number;
     episodeTick?: number | null;
+    completedJobs?: number;
     caseIndex: number;
     caseTotal: number;
     frame?: TrainingFrame;

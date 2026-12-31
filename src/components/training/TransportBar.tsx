@@ -81,6 +81,7 @@ export type CapaProgress = {
   disconnected: boolean;
   tick?: number | null;
   limit: number;
+  completedJobs?: number;
 };
 
 function CapaReadout({
@@ -95,6 +96,18 @@ function CapaReadout({
   stopped: boolean;
 }) {
   const stats = frame && liveCapa(frame);
+  const completed = capa.fast ? capa.completedJobs : stats?.completed;
+  const count = (
+    <span>
+      {ko ? "완료" : "Completed"}{" "}
+      <b>
+        {completed != null && Number.isSafeInteger(completed) && completed >= 0
+          ? completed
+          : "—"}
+      </b>
+      {ko && "건"}
+    </span>
+  );
   return (
     <div
       className="oh-capa"
@@ -106,6 +119,8 @@ function CapaReadout({
         <span>
           {ko ? "연결 끊김 · 갱신 중단" : "Disconnected · updates paused"}
         </span>
+      ) : capa.fast ? (
+        count
       ) : stats ? (
         <>
           {stopped && <span>{ko ? "화면 고정" : "Paused view"}</span>}
@@ -128,10 +143,7 @@ function CapaReadout({
             {ko ? "건/h" : " jobs/h"}
           </span>
           <span className="oh-capa-counts">
-            <span>
-              {ko ? "완료" : "Completed"} <b>{stats.completed}</b>
-              {ko && "건"}
-            </span>
+            {count}
             <span>
               {ko ? "지원 대기" : "On hold"} <b>{stats.held}</b>
               {ko && "대"}
@@ -139,15 +151,7 @@ function CapaReadout({
           </span>
         </>
       ) : (
-        <span>
-          {capa.fast
-            ? ko
-              ? "고속 모드 · 실시간 집계 생략"
-              : "Fast mode · no live counts"
-            : ko
-              ? "지표 대기 중"
-              : "Waiting for metrics"}
-        </span>
+        <span>{ko ? "지표 대기 중" : "Waiting for metrics"}</span>
       )}
     </div>
   );

@@ -811,6 +811,12 @@ export function Experiments({
                       fast: measuring.fast,
                       disconnected: !!connection,
                       tick: progress?.episodeTick,
+                      completedJobs:
+                        measuring.fast &&
+                        progress?.stage === "COMPARE" &&
+                        progress.caseIndex > 0
+                          ? progress.completedJobs
+                          : undefined,
                       limit: measuring.ticks,
                     }
                   : undefined,
@@ -818,12 +824,17 @@ export function Experiments({
               active={busy}
               live={!!progress?.frame && busy}
               empty={
-                busy
+                measuring?.fast
                   ? t(
-                      "계산 중 · 위치 기록 대기 또는 고속 모드",
-                      "Computing or fast mode",
+                      "고속 측정 중 · 하단 재생바에서 완료 건수를 확인하세요",
+                      "Fast mode · see completed jobs in the playback bar",
                     )
-                  : t("배치 설정을 확인하세요", "Check placement settings")
+                  : busy
+                    ? t(
+                        "계산 중 · 위치 기록 대기 또는 고속 모드",
+                        "Computing or fast mode",
+                      )
+                    : t("배치 설정을 확인하세요", "Check placement settings")
               }
               runId={runId}
               context={context}
