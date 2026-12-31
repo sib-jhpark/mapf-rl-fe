@@ -498,6 +498,72 @@ html:has(.amr-hud) {
   border-top: 1px solid var(--line);
   white-space: nowrap;
 }
+.oh-bar[data-capa="true"] progress {
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.oh-bar[data-capa="true"] progress::-webkit-progress-bar {
+  background: var(--soft);
+}
+.oh-bar[data-capa="true"] progress::-webkit-progress-value {
+  background: var(--gold);
+}
+.oh-bar[data-capa="true"] progress::-moz-progress-bar {
+  background: var(--gold);
+}
+.oh-capa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.oh-capa strong,
+.oh-capa b {
+  color: var(--paper);
+  font-size: 14px;
+}
+.oh-capa b {
+  display: inline-block;
+  text-align: right;
+}
+.oh-capa-counts {
+  display: flex;
+  column-gap: inherit;
+}
+.oh-capa-counts b {
+  min-width: 3ch;
+}
+.oh-capa-rate b {
+  min-width: 5ch;
+  color: var(--gold);
+  font-size: 16px;
+}
+@media (max-width: 800px) {
+  .oh-bar[data-capa="true"] {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+  }
+  .oh-bar[data-capa="true"] progress {
+    display: block;
+  }
+  .oh-capa {
+    flex-basis: 100%;
+    column-gap: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .oh-capa-counts {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 .oh-bar .oh-play {
   background: var(--gold);
   color: var(--ink);

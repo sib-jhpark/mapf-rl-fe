@@ -492,7 +492,13 @@ export function Experiments({
   const name = current
     ? current.name + " · v" + current.revision
     : t("기존 시연 / 공통 학습", "Demo / Research");
+  const measuring =
+    busy && selected?.config.capaSamples ? selected.config : undefined;
   const modeTitle = modeLabel(progress?.stage);
+  const context =
+    measuring && progress?.stage === "COMPARE" && progress.caseIndex > 0
+      ? modeTitle + " · " + progress.caseIndex + "/" + progress.caseTotal
+      : modeTitle;
   const viewportStatus = busy
     ? modeTitle
     : t("첫 주문 미리보기", "Order preview");
@@ -800,6 +806,14 @@ export function Experiments({
                 phaseKey: JSON.stringify([progress?.stage, progress?.method]),
                 name,
                 status: viewportStatus,
+                capa: measuring
+                  ? {
+                      fast: measuring.fast,
+                      disconnected: !!connection,
+                      tick: progress?.episodeTick,
+                      limit: measuring.ticks,
+                    }
+                  : undefined,
               }}
               active={busy}
               live={!!progress?.frame && busy}
@@ -812,13 +826,13 @@ export function Experiments({
                   : t("배치 설정을 확인하세요", "Check placement settings")
               }
               runId={runId}
-              context={modeTitle}
+              context={context}
               mapActions={mapActions}
               training={
                 <>
                   {busy && progress ? (
                     <span>
-                      G{progress.generation} ·{" "}
+                      {measuring ? "CAPA" : "G" + progress.generation} ·{" "}
                       {num(progress.tickRate / ticksPerSecond)}×
                     </span>
                   ) : (

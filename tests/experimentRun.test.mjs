@@ -13,6 +13,7 @@ import {
   fleetTotal,
   inRange,
   limits,
+  liveCapa,
   reconcileActive,
   runConfig,
   settingsFrom,
@@ -110,6 +111,29 @@ test("unchanged polls retain the sample, while run, status and frame changes pro
     ].map((change) => ({ ...active, run: { ...run, ...change } })),
   ])
     assert.equal(reconcileActive(active, next), next);
+});
+
+test("live CAPA uses only the displayed sample's simulated time and robot counters", () => {
+  const robots = [
+    { jobs: 20, held: false },
+    { jobs: 30, held: true },
+  ];
+  assert.deepEqual(liveCapa({ tick: 1200, robots }), {
+    completed: 50,
+    held: 1,
+    hourly: 1500,
+  });
+  const reset = [{ jobs: 0, held: false }];
+  assert.deepEqual(liveCapa({ tick: 0, robots: reset }), {
+    completed: 0,
+    held: 0,
+    hourly: undefined,
+  });
+  assert.equal(liveCapa({ tick: 20, robots: reset }).hourly, 0);
+  assert.equal(
+    liveCapa({ tick: 3000, robots: [{ jobs: 107, held: false }] }).hourly,
+    1284,
+  );
 });
 
 test("CAPA separates model counts independently of key order and preserves slot order", () => {

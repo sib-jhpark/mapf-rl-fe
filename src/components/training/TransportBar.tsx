@@ -4,10 +4,13 @@ import type {
   TrainingFrame,
   Trajectory,
 } from "../../contracts/adapters/localTraining.ts";
+import { liveCapa, ticksPerSecond } from "./experimentRun.ts";
 import { lastSeekTick } from "./playback.ts";
 
 export function clock(ticks: number, remaining = false) {
-  const seconds = remaining ? Math.ceil(ticks / 10) : Math.floor(ticks / 10);
+  const seconds = remaining
+    ? Math.ceil(ticks / ticksPerSecond)
+    : Math.floor(ticks / ticksPerSecond);
   return (
     String(Math.floor(seconds / 60)).padStart(2, "0") +
     ":" +
@@ -73,7 +76,85 @@ function LiveReadout({
   );
 }
 
+export type CapaProgress = {
+  fast: boolean;
+  disconnected: boolean;
+  tick?: number | null;
+  limit: number;
+};
+
+function CapaReadout({
+  ko,
+  frame,
+  capa,
+  stopped,
+}: {
+  ko: boolean;
+  frame?: TrainingFrame | null;
+  capa: CapaProgress & { label?: string };
+  stopped: boolean;
+}) {
+  const stats = frame && liveCapa(frame);
+  return (
+    <div
+      className="oh-capa"
+      role="group"
+      aria-label={ko ? "현재 회차 지표" : "Current sample metrics"}
+    >
+      <strong>{capa.label}</strong>
+      {capa.disconnected ? (
+        <span>
+          {ko ? "연결 끊김 · 갱신 중단" : "Disconnected · updates paused"}
+        </span>
+      ) : stats ? (
+        <>
+          {stopped && <span>{ko ? "화면 고정" : "Paused view"}</span>}
+          <span
+            className="oh-capa-rate"
+            title={
+              ko
+                ? "이번 회차의 완료 건수를 시뮬레이션 경과 시간으로 나눈 시간당 처리량"
+                : "Jobs completed per simulated hour in this sample"
+            }
+          >
+            {ko ? "잠정 CAPA" : "Est. CAPA"}{" "}
+            <b>
+              {stats.hourly == null
+                ? "—"
+                : Math.round(stats.hourly).toLocaleString(
+                    ko ? "ko-KR" : "en-US",
+                  )}
+            </b>
+            {ko ? "건/h" : " jobs/h"}
+          </span>
+          <span className="oh-capa-counts">
+            <span>
+              {ko ? "완료" : "Completed"} <b>{stats.completed}</b>
+              {ko && "건"}
+            </span>
+            <span>
+              {ko ? "지원 대기" : "On hold"} <b>{stats.held}</b>
+              {ko && "대"}
+            </span>
+          </span>
+        </>
+      ) : (
+        <span>
+          {capa.fast
+            ? ko
+              ? "고속 모드 · 실시간 집계 생략"
+              : "Fast mode · no live counts"
+            : ko
+              ? "지표 대기 중"
+              : "Waiting for metrics"}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export type Transport = {
+  capa?: CapaProgress & { label?: string };
   stopped: boolean;
   fps: number;
   speed: number;
@@ -102,9 +183,11 @@ export function TransportBar({
   speed,
   setSpeed,
   live,
+  capa,
   backend,
   fps,
 }: Props) {
+  const position = frame ?? capa;
   const playLabel = stopped
     ? ko
       ? "화면 재생"
@@ -113,7 +196,7 @@ export function TransportBar({
       ? "화면 일시정지"
       : "Pause view";
   return (
-    <div className="oh-bar">
+    <div className="oh-bar" data-capa={!!capa}>
       <button
         className="oh-play"
         title={playLabel + " (Space)"}
@@ -163,24 +246,30 @@ export function TransportBar({
       ) : (
         <progress
           aria-label={ko ? "장면 진행률" : "Scene progress"}
-          max={frame?.limit ?? 1}
-          value={frame?.tick ?? 0}
+          max={position?.limit ?? 1}
+          value={position?.tick ?? 0}
         />
       )}
       <b className="oh-elapsed">
-        {frame ? (
+        {position?.tick != null ? (
           <>
-            {clock(frame.tick)} <span>/ {clock(frame.limit)}</span>
+            {clock(position.tick)} <span>/ {clock(position.limit)}</span>
           </>
         ) : (
           "—"
         )}
       </b>
-      {live && <LiveReadout ko={ko} stopped={stopped} {...live} />}
-      <span className="oh-gpu">
-        {backend}
-        {clip && !stopped && fps > 0 && " · " + fps + " fps"}
-      </span>
+      {capa ? (
+        <CapaReadout ko={ko} frame={frame} capa={capa} stopped={stopped} />
+      ) : (
+        <>
+          {live && <LiveReadout ko={ko} stopped={stopped} {...live} />}
+          <span className="oh-gpu">
+            {backend}
+            {clip && !stopped && fps > 0 && " · " + fps + " fps"}
+          </span>
+        </>
+      )}
     </div>
   );
 }

@@ -218,6 +218,22 @@ export function experimentStatus(value: string, ko: boolean) {
 }
 
 export const ticksPerSecond = 10;
+
+// Both counters and simulated time restart with each CAPA sample.
+export function liveCapa(frame: TrainingFrame) {
+  let completed = 0;
+  let held = 0;
+  for (const robot of frame.robots) {
+    completed += robot.jobs;
+    if (robot.held) held++;
+  }
+  const hourly =
+    frame.tick > 0
+      ? (completed * 3600 * ticksPerSecond) / frame.tick
+      : undefined;
+  return { completed, held, hourly };
+}
+
 export const trainingDefaults = { robots: 20, maxGenerations: 6 };
 export const defaultSettings = {
   ...trainingDefaults,

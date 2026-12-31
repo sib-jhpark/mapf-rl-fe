@@ -82,6 +82,7 @@ type Props = {
     clip?: Trajectory;
     maximum?: import("../training/experimentRun.ts").ExperimentLimits;
     phaseKey?: string;
+    capa?: import("../training/TransportBar.tsx").CapaProgress;
   };
   progress?: TrainingProgress | null;
   wantMotion?: { current: boolean };
@@ -809,6 +810,10 @@ export function MapViewport({
       backend={control && !spatial ? (ko ? "2D 관제" : "2D Ops") : backend}
       cap={cap}
       transport={{
+        capa: experiment?.capa && {
+          ...experiment.capa,
+          label: shownPacket?.context ?? context,
+        },
         stopped,
         fps,
         speed,
