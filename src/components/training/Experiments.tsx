@@ -1,9 +1,10 @@
+import { validMotion, experimentError } from "./experimentMotion.ts";
 import { compatiblePhysics, experimentSpeedLimit } from "./experimentRun.ts";
 import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
 import {
   MapActions,
   MapSelection,
-  type MapCommand,
+  type MapDialog,
 } from "../map/MapActions.tsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
@@ -16,7 +17,7 @@ import {
   type TrainingProgress,
 } from "../../contracts/adapters/localTraining.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
-import { MapViewport } from "../map/MapViewport.tsx";
+import { MapViewport, type DemoSource } from "../map/MapViewport.tsx";
 import {
   TrainingHeading,
   TrainingHint,
@@ -24,13 +25,22 @@ import {
   TrainingCommand,
 } from "./TrainingControls.tsx";
 import { TrainingResults } from "./TrainingResults.tsx";
+import { OfflineBaselines } from "./OfflineBaselines.tsx";
 import { TrainingPanel } from "./TrainingPanel.tsx";
 import { ExperimentEditor } from "./ExperimentEditor.tsx";
 import { CapaBenchmark, CapaTable } from "./CapaBenchmark.tsx";
 import { ExperimentResults } from "./ExperimentResults.tsx";
+import { FleetFields } from "./FleetFields.tsx";
 import { ExperimentFields } from "./ExperimentFields.tsx";
 import {
   baselineIds,
+  finalPolicy,
+  fleetDefaults,
+  fleetTotal,
+  type Settings,
+  type Fleet,
+  trainingSummary,
+  type EpisodeBudget,
   defaultSettings,
   experimentStatus,
   methods,
@@ -43,6 +53,7 @@ import {
   workloadFrom,
   reconcileActive,
   type Active,
+  fleetLabel,
   type Run,
 } from "./experimentRun.ts";
 import {
@@ -57,46 +68,45 @@ import "./experiments.css";
 
 export function Experiments({
   visible = true,
-  catalogOpen,
-  closeCatalog,
+  catalog,
+  showCatalog,
   onExperiment,
   onOperations,
   copyMap,
   catalogError,
-  command,
-  handled,
   initialMap,
   onRecording,
 }: {
   visible?: boolean;
-  catalogOpen: boolean;
-  closeCatalog: () => void;
+  catalog?: MapDialog;
+  showCatalog: (mode?: MapDialog) => void;
   onExperiment: () => void;
   onOperations: () => void;
   copyMap: ReactNode;
   catalogError: string;
-  command?: MapCommand;
-  handled: () => void;
   initialMap?: Saved;
   onRecording: (run: Run, id: string) => void;
 }) {
   const ko = useAppConfig().language === "ko",
     t = (k: string, e: string) => (ko ? k : e);
+  const [demoSource, setDemoSource] = useState<DemoSource>("fulfillment");
   const [maps, setMaps] = useState<Saved[]>([]),
     [active, setActive] = useState<Active>(),
     [history, setHistory] = useState<Run[]>([]);
   const [key, select] = useState(""),
-    [open, expand] = useState(false),
-    [editor, edit] = useState<"select" | "create" | false>(false);
+    [open, expand] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) dialog.current?.showModal();
     else dialog.current?.close();
   }, [open]);
+  const [budget, setBudget] = useState<EpisodeBudget>();
   const [samples, setSamples] = useState(10);
-  const [capaMethods, setCapaMethods] = useState(baselineIds);
+  const [capaMethods, setCapaMethods] = useState<string[]>([]);
+  const [railPolicy, selectRailPolicy] = useState("");
   const [capaPolicy, setCapaPolicy] = useState("");
-  function restoreBenchmark(c: Run["config"]) {
+  function restoreRunOptions(c: Run["config"]) {
+    setComposition(c.fleet ?? null);
     if (!c.capaSamples) return;
     setSamples(c.capaSamples);
     setCapaMethods(c.methods);
@@ -107,11 +117,8 @@ export function Experiments({
     );
   }
   const [tab, show] = useState(0);
-  const [settings, setSettings] = useState(defaultSettings);
-  const { robots, maxGenerations: gens, seed, seconds } = settings;
-  const canPreview =
-    inRange(robots, limits.robots) && inRange(seed, limits.seed);
-  const validTime = inRange(seconds, limits.seconds);
+  const [base, setSettings] = useState<Settings>(defaultSettings);
+  const [composition, setComposition] = useState<Fleet | null>();
   const [checked, check] = useState(baselineIds),
     [policy, pick] = useState("");
   const [runId, inspect] = useState(""),
@@ -127,6 +134,7 @@ export function Experiments({
   const current = maps.find((m) => keyOf(m) === key);
   const free = useMemo(() => (current ? floor(current) : []), [current]);
   const runs = history.filter((r) => keyOf(r.config) === key);
+  const latest = finalPolicy(runs);
   const selected =
     run?.runId === runId && keyOf(run.config) === key ? run : undefined;
   const view =
@@ -135,9 +143,50 @@ export function Experiments({
       : undefined;
   const progress = selected?.progress;
   const blocked = pending || busy || !active?.available || !!connection;
-  function choose(m?: Saved) {
+  const [initialTab, setInitialTab] = useState<"training" | "capa">();
+  const fleet = useMemo(
+    () =>
+      current
+        ? composition === undefined
+          ? fleetDefaults(current)
+          : (composition ?? undefined)
+        : undefined,
+    [current, composition],
+  );
+  const settings: Settings = fleet
+    ? { ...base, robots: fleetTotal(fleet), fleet }
+    : base;
+  const { robots, maxGenerations: gens, seed, seconds } = settings;
+  const canPreview =
+    inRange(robots, limits.robots) && inRange(seed, limits.seed);
+  const validTime = inRange(seconds, limits.seconds);
+  function changeSettings(patch: Partial<Settings>) {
+    const { fleet: next, ...other } = patch;
+    if ("fleet" in patch) setComposition(next ?? null);
+    setSettings({ ...base, ...other });
+  }
+  const demoMap = maps.find(
+    (m) =>
+      m.builtin &&
+      m.name ===
+        (demoSource === "fulfillment" ? "FC-100" : "Distribution Center"),
+  );
+  function choose(m?: Saved, initial?: "training" | "capa") {
+    setInitialTab(initial);
+    selectRailPolicy("");
+    const switchingCommon =
+      (!m && initial === "training" && current?.builtin) ||
+      (!current && initialTab === "training" && m === demoMap);
+    if (!switchingCommon) {
+      setComposition(undefined);
+      setSettings((prev) => ({
+        ...prev,
+        motion: undefined,
+        manual: undefined,
+      }));
+    }
     select(m ? keyOf(m) : "");
-    edit(false);
+    showCatalog();
     show(0);
     inspect("");
     pick("");
@@ -159,18 +208,22 @@ export function Experiments({
   useEffect(() => {
     if (!visible) {
       expand(false);
-      edit(false);
     }
   }, [visible]);
   useEffect(() => {
     const c = new AbortController();
     Promise.all([
-      api.experiment<{ maps: Saved[] }>("maps", undefined, c.signal),
+      api.experiment<{ maps: Saved[]; trainingEpisodes?: EpisodeBudget }>(
+        "maps",
+        undefined,
+        c.signal,
+      ),
       api.experiment<{ runs: Run[] }>("runs", undefined, c.signal),
     ])
       .then(([catalog, h]) => {
         if (c.signal.aborted) return;
         for (const m of catalog.maps) checkGrid(m);
+        setBudget(catalog.trainingEpisodes);
         setMaps(catalog.maps);
         setHistory(h.runs);
       })
@@ -178,7 +231,7 @@ export function Experiments({
         if (!c.signal.aborted) fail(String(e));
       });
     return () => c.abort();
-  }, [revision, catalogOpen]);
+  }, [revision, catalog]);
   useEffect(() => {
     const c = new AbortController();
     let timer: number;
@@ -195,10 +248,22 @@ export function Experiments({
         if (a.busy && a.run) interval = document.hidden ? 2000 : 300;
         const changed = previous?.runId !== a.run?.runId;
         if (a.busy && a.run && changed) {
+          selectRailPolicy(
+            a.run.config.capaSamples && a.run.config.policyRun
+              ? a.run.config.policyRun + "/" + a.run.config.generation
+              : "",
+          );
+          setInitialTab(
+            a.run.config.capaSamples
+              ? "capa"
+              : a.run.config.mode === "train"
+                ? "training"
+                : undefined,
+          );
           select(keyOf(a.run.config));
           inspect(a.run.runId);
           setSettings(settingsFrom(a.run.config));
-          restoreBenchmark(a.run.config);
+          restoreRunOptions(a.run.config);
           show(
             a.run.config.capaSamples
               ? 4
@@ -258,15 +323,23 @@ export function Experiments({
       () =>
         api
           .experiment<Preview>(
-            "maps/validate",
-            {
-              requestId: uuid(),
-              name: current.name,
-              rows: current.rows,
-              edges: current.edges,
-              robots,
-              seed,
-            },
+            fleet ? "capa/preview" : "maps/validate",
+            fleet
+              ? {
+                  requestId: uuid(),
+                  mapId: current.mapId,
+                  revision: current.revision,
+                  seed,
+                  fleet,
+                }
+              : {
+                  requestId: uuid(),
+                  name: current.name,
+                  rows: current.rows,
+                  edges: current.edges,
+                  robots,
+                  seed,
+                },
             c.signal,
           )
           .then((v) => {
@@ -284,7 +357,7 @@ export function Experiments({
       c.abort();
       clearTimeout(timer);
     };
-  }, [current, robots, seed, busy, canPreview]);
+  }, [current, robots, seed, busy, canPreview, fleet]);
   const frame = useMemo(() => {
     if (!current) return null;
     if (progress?.frame && busy) {
@@ -302,6 +375,7 @@ export function Experiments({
         x,
         y,
         heading: preview.headings[i],
+        robotModel: preview.robotModels?.[i],
         goal: preview.goals[i],
         held: false,
         jobs: 0,
@@ -343,9 +417,13 @@ export function Experiments({
       config.remeasure = benchmark.force;
     }
     const prompt = [
-      `${current.name} v${current.revision} · ${robots} AMR · ${seconds} s · seed ${seed}`,
+      `${current.name} v${current.revision} · ${robots} AMR`,
       mode === "train"
-        ? `MBRL × ${gens}`
+        ? trainingSummary(config, ko)
+        : `${seconds} s · seed ${seed}`,
+      fleet && fleetLabel(fleet, ko, settings.motion),
+      mode === "train"
+        ? "MBRL"
         : config.generation
           ? `MBRL G${config.generation}`
           : "",
@@ -354,7 +432,7 @@ export function Experiments({
           samples +
           (benchmark.force
             ? t(" 재측정", " fresh")
-            : t(" · 저장값 재사용", " · reuse saved")),
+            : t(" · 저장값이 있으면 재사용", " · reuse if available")),
       config.methods.map((m) => methods[m]).join(", "),
       t("자동 보충 · 시작 ", "Auto starts ") +
         preview.addedStarts +
@@ -373,6 +451,13 @@ export function Experiments({
         ...config,
       });
       setActive({ available: true, busy: true, run: data.run });
+      if (benchmark) {
+        setInitialTab("capa");
+        selectRailPolicy(benchmark.policy);
+      } else if (mode === "train") {
+        setInitialTab("training");
+        selectRailPolicy("");
+      }
       if (!benchmark) expand(false);
       inspect(data.run.runId);
       show(benchmark ? 4 : mode === "train" ? 0 : 1);
@@ -417,8 +502,8 @@ export function Experiments({
     const labels: Record<string, string> = {
       BASELINE: "기준 평가",
       COLLECT: "경험 수집",
-      FIT: "정책 계산",
-      EVALUATE: "후보 평가",
+      FIT: "모델 학습",
+      EVALUATE: "정책 평가",
       DECIDE: "채택 판정",
       DONE: "완료",
     };
@@ -441,38 +526,22 @@ export function Experiments({
   const controlsLabel = t("학습 · 비교 · 이력", "Train · Compare · History");
   function openMaps() {
     if (busy || pending) return;
-    edit("select");
-    reload((i) => i + 1);
+    showCatalog("select");
   }
-  function openTool(tool: MapCommand) {
-    if (tool === "create") {
-      if (busy || pending) {
-        fail(
-          t(
-            "실험 중에는 편집할 수 없습니다.",
-            "Finish the active run before editing.",
-          ),
-        );
-        return;
-      }
-      edit("create");
-      reload((i) => i + 1);
-    } else expand(true);
-  }
-  useEffect(() => {
-    if (visible && command) {
-      openTool(command);
-      handled();
-    }
-  }, [visible, command]);
   const mapActions = (
     <MapActions
-      open={openTool}
+      edit={() => showCatalog("edit")}
+      runs={() => expand(true)}
       blocked={busy || pending}
       warning={!!(connection || error || active?.available === false)}
     />
   );
-  const disabled = blocked || !preview || !canPreview || !validTime;
+  const disabled =
+    blocked ||
+    !preview ||
+    !canPreview ||
+    !validTime ||
+    !validMotion(settings.motion);
   const trainDisabled = disabled || !inRange(gens, limits.maxGenerations);
   const workerStatus = connection
     ? t("실험 API 연결 실패", "Experiment API offline")
@@ -488,19 +557,50 @@ export function Experiments({
   const tabs = ko
     ? ["정책 학습", "알고리즘 비교", "결과 분석", "실행 이력", "CAPA 벤치마크"]
     : ["Training", "Compare", "Results", "History", "CAPA benchmark"];
-  const fields = (training: boolean) =>
+  const links = (
+    <section className="experiment-links grid grid-cols-2 gap-1">
+      {tabs.slice(1).map((label, i) => (
+        <button
+          key={label}
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => {
+            show(i + 1);
+            expand(true);
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </section>
+  );
+  const fields = (training: boolean, rail = false) =>
     current && (
-      <ExperimentFields
-        training={training}
-        ko={ko}
-        map={current}
-        preview={preview}
-        settings={settings}
-        disabled={busy || pending}
-        change={(patch) => setSettings({ ...settings, ...patch })}
-      />
+      <>
+        {!(rail && training) && (
+          <FleetFields
+            ko={ko}
+            map={current}
+            settings={settings}
+            change={changeSettings}
+            disabled={busy || pending}
+          />
+        )}
+        <ExperimentFields
+          budget={budget}
+          rail={rail}
+          training={training}
+          ko={ko}
+          map={current}
+          preview={preview}
+          settings={settings}
+          disabled={busy || pending}
+          change={changeSettings}
+        />
+      </>
     );
   function trainingSettings(inRail: boolean) {
+    const episodeTick = progress?.episodeTick ?? progress?.frame?.tick;
     const total = progress?.fit?.horizon ?? progress?.caseTotal;
     const done = progress?.fit?.depth ?? progress?.caseIndex;
     return (
@@ -523,7 +623,7 @@ export function Experiments({
         {inRail && (connection || error) && (
           <p role="alert">{connection || error}</p>
         )}
-        {view?.error && <p role="alert">{view.error}</p>}
+        {view?.error && <p role="alert">{experimentError(view.error, ko)}</p>}
         {busy && progress && (
           <div className="space-y-1">
             <div className="flex justify-between gap-2">
@@ -532,7 +632,7 @@ export function Experiments({
                   ? t("알고리즘 비교", "Comparison")
                   : progress.generation === 0
                     ? t("초기 기준 · Yield", "Initial · Yield")
-                    : t("학습 시도", "Attempt") +
+                    : t("학습 반복", "Iteration") +
                       " " +
                       progress.generation +
                       " / " +
@@ -540,12 +640,50 @@ export function Experiments({
               </strong>
               <span>{num(progress.tickRate / ticksPerSecond)}×</span>
             </div>
+            {progress.generation > 0 && (
+              <>
+                <progress
+                  aria-label={t("현재 학습 반복", "Current iteration")}
+                  className="w-full h-1.5 accent-blue-500"
+                  max={gens}
+                  value={progress.generation}
+                />
+                <div className="flex justify-between">
+                  <span>{modeTitle}</span>
+                  {progress.parentGeneration != null && (
+                    <span>
+                      {t("현재 채택 정책", "Incumbent")} ·{" "}
+                      {progress.parentGeneration === 0
+                        ? "Yield (G0)"
+                        : "G" + progress.parentGeneration}
+                    </span>
+                  )}
+                </div>
+              </>
+            )}
             {!!total && done != null && (
-              <TrainingMeter value={done} total={total}>
+              <TrainingMeter
+                value={done}
+                total={total}
+                upperBound={
+                  progress.stage === "COLLECT" ? t("최대 ", "up to ") : ""
+                }
+              >
                 {progress.fit
                   ? t("정책 계산", "Policy fit")
-                  : t("장면", "Case")}
+                  : progress.stage === "COLLECT"
+                    ? t("수집 에피소드", "Collection episode")
+                    : t("평가 에피소드", "Evaluation episode")}
               </TrainingMeter>
+            )}
+            {episodeTick != null && progress.caseIndex > 0 && (
+              <div className="flex justify-between">
+                <span>{t("에피소드 경과 시간", "Episode elapsed")}</span>
+                <span className="tabular-nums">
+                  {episodeTick / ticksPerSecond} / {seconds}
+                  {t("초", "s")}
+                </span>
+              </div>
             )}
           </div>
         )}
@@ -556,54 +694,92 @@ export function Experiments({
             if (!trainDisabled) void launch("train", []);
           }}
         >
-          {fields(true)}
-          <TrainingHint ko={ko} />
-          <TrainingCommand
-            active={busy}
-            disabled={
-              busy
-                ? !run || run.status === "STOPPING" || !!connection
-                : trainDisabled
-            }
-            stop={stop}
-          >
-            {busy
-              ? t("실험 중단", "Stop experiment")
-              : t("맵 정책 학습 시작", "Train on map")}
-          </TrainingCommand>
+          {fields(true, inRail)}
+          {inRail && latest && !busy && (
+            <div className="policy-link">
+              <span>
+                MBRL G{latest.generation} ·{" "}
+                {latest.accepted
+                  ? t("채택", "Accepted")
+                  : t("참고용", "Reference")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  selectRailPolicy(latest.id);
+                  setInitialTab("capa");
+                }}
+              >
+                {t("CAPA 측정으로 이동", "Go to CAPA")}
+              </button>
+            </div>
+          )}
+          <TrainingHint ko={ko} mixed={!!fleet} />
+          {inRail && current?.builtin && (
+            <button
+              type="button"
+              className="text-blue-600 dark:text-blue-400"
+              disabled={busy || pending}
+              onClick={() => {
+                setDemoSource(
+                  current.name === "FC-100" ? "fulfillment" : "preview",
+                );
+                choose(undefined, "training");
+              }}
+            >
+              {t("공통 학습 열기", "Open general training")}
+            </button>
+          )}
+          {inRail && links}
+          {inRail && (
+            <TrainingResults key={runId} ko={ko} rows={view?.generations} />
+          )}
+          <div className={inRail ? "capa-footer" : undefined}>
+            <TrainingCommand
+              active={busy}
+              disabled={
+                busy
+                  ? !run || run.status === "STOPPING" || !!connection
+                  : trainDisabled
+              }
+              stop={stop}
+            >
+              {busy
+                ? t("실험 중단", "Stop experiment")
+                : t("맵 정책 학습 시작", "Train on map")}
+            </TrainingCommand>
+          </div>
         </form>
       </section>
     );
   }
-  const mapDialog = (editor || catalogOpen) && (
+  function rememberMap(m: Saved) {
+    setMaps((items) => [m, ...items.filter((i) => keyOf(i) !== keyOf(m))]);
+  }
+  const mapDialog = catalog && (
     <ExperimentEditor
-      create={editor === "create"}
-      demo={() => {
+      editing={catalog === "edit"}
+      demo={(source) => {
+        setDemoSource(source);
         choose();
-        if (catalogOpen) onExperiment();
+        if (!visible) onExperiment();
       }}
       maps={maps}
       ko={ko}
-      close={() => {
-        edit(false);
-        closeCatalog();
-      }}
+      close={() => showCatalog()}
       history={history}
       copyMap={copyMap}
-      onOperations={() => {
-        edit(false);
-        onOperations();
-      }}
+      onOperations={onOperations}
       blocked={busy || pending}
       catalogError={catalogError || error}
+      saved={rememberMap}
       choose={(m) => {
-        setMaps((items) => [m, ...items.filter((i) => keyOf(i) !== keyOf(m))]);
-        choose(m);
-        if (catalogOpen) onExperiment();
+        choose(m, initialTab);
+        if (!visible) onExperiment();
       }}
     />
   );
-  if (!visible) return catalogOpen ? mapDialog : null;
+  if (!visible) return mapDialog ?? null;
   return (
     <div className="mx-page">
       <MapSelection.Provider value={busy || pending ? undefined : openMaps}>
@@ -611,11 +787,15 @@ export function Experiments({
           {current ? (
             <MapViewport
               key={key}
+              experimentPanel={{
+                initial: !!initialTab,
+                onOpen: () => setInitialTab((prev) => prev ?? "capa"),
+              }}
               experiment={{
                 views: experimentViews(current),
                 maximum:
                   selected && busy
-                    ? experimentSpeedLimit(selected.config)
+                    ? experimentSpeedLimit(selected.config, current)
                     : undefined,
                 phaseKey: JSON.stringify([progress?.stage, progress?.method]),
                 name,
@@ -631,7 +811,6 @@ export function Experiments({
                     )
                   : t("배치 설정을 확인하세요", "Check placement settings")
               }
-              replayGeneration={null}
               runId={runId}
               context={modeTitle}
               mapActions={mapActions}
@@ -650,26 +829,90 @@ export function Experiments({
               }
               progress={mapProgress}
             >
-              {trainingSettings(true)}
-              <section className="experiment-links grid grid-cols-2 gap-1">
-                {tabs.slice(1).map((label, i) => (
+              <section className="experiment-setup">
+                {initialTab === "training" ? (
+                  <FleetFields
+                    ko={ko}
+                    map={current}
+                    settings={settings}
+                    change={changeSettings}
+                    disabled={busy || pending}
+                  />
+                ) : (
+                  fields(false, true)
+                )}
+                <div
+                  className="experiment-modes"
+                  role="group"
+                  aria-label={t("실험 방식", "Experiment mode")}
+                >
                   <button
-                    key={label}
                     type="button"
-                    aria-haspopup="dialog"
-                    onClick={() => {
-                      show(i + 1);
-                      expand(true);
-                    }}
+                    disabled={busy || pending}
+                    aria-pressed={initialTab !== "training"}
+                    onClick={() => setInitialTab("capa")}
                   >
-                    {label}
+                    {t("CAPA 측정", "Measure CAPA")}
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    disabled={busy || pending}
+                    aria-pressed={initialTab === "training"}
+                    onClick={() => setInitialTab("training")}
+                  >
+                    {t("MBRL 학습", "Train MBRL")}
+                  </button>
+                </div>
               </section>
-              <TrainingResults key={runId} ko={ko} rows={view?.generations} />
+              {initialTab === "training" ? (
+                trainingSettings(true)
+              ) : (
+                <OfflineBaselines
+                  ko={ko}
+                  map={current}
+                  runs={runs}
+                  settings={settings}
+                  change={changeSettings}
+                  samples={samples}
+                  setSamples={setSamples}
+                  selected={capaMethods}
+                  select={setCapaMethods}
+                  disabled={disabled}
+                  busy={busy || pending}
+                  revision={revision}
+                  links={links}
+                  policy={latest}
+                  includePolicy={!!latest && railPolicy === latest.id}
+                  setPolicy={selectRailPolicy}
+                  train={() => setInitialTab("training")}
+                  training={!!(busy && run?.config.mode === "train")}
+                  error={
+                    connection ||
+                    error ||
+                    (active?.available === false ? workerStatus : "")
+                  }
+                  preview={preview}
+                  run={selected}
+                  view={view}
+                  stop={stop}
+                  launch={(force, policy) =>
+                    launch("compare", capaMethods, { policy, force })
+                  }
+                />
+              )}
             </MapViewport>
           ) : (
-            <TrainingPanel mapActions={mapActions} />
+            <TrainingPanel
+              mapActions={mapActions}
+              demoSource={demoSource}
+              common={initialTab === "training"}
+              openMapTab={
+                demoMap && !busy && !pending
+                  ? (tab) => choose(demoMap, tab)
+                  : undefined
+              }
+              benchmarkError={connection || error}
+            />
           )}
         </div>
       </MapSelection.Provider>
@@ -901,9 +1144,15 @@ export function Experiments({
                             : c.mode === "train"
                               ? t("학습", "Train")
                               : t("비교", "Compare"),
-                          c.ticks / ticksPerSecond + " s",
+                          c.mode === "train"
+                            ? trainingSummary(c, ko)
+                            : c.ticks / ticksPerSecond + " s",
                           c.robots + " AMR",
-                          "seed " + c.seed,
+                          ...(c.fleet
+                            ? [fleetLabel(c.fleet, ko, c.motion)]
+                            : []),
+                          ...(c.mode === "train" ? [] : ["seed " + c.seed]),
+                          ...(c.policyRun ? ["MBRL G" + c.generation] : []),
                           c.methods.map((m) => methods[m]).join(", "),
                           experimentStatus(r.status, ko),
                         ].join(" · ");
@@ -914,9 +1163,12 @@ export function Experiments({
                               disabled={busy}
                               onClick={() => {
                                 setSettings({
-                                  ...settings,
+                                  ...base,
                                   ...workloadFrom(c),
+                                  motion: c.motion,
+                                  manual: undefined,
                                 });
+                                setComposition(c.fleet ?? null);
                                 inspect(r.runId);
                                 show(2);
                               }}
@@ -934,7 +1186,7 @@ export function Experiments({
                                     ? c.policyRun + "/" + c.generation
                                     : "",
                                 );
-                                restoreBenchmark(c);
+                                restoreRunOptions(c);
                                 show(
                                   c.capaSamples
                                     ? 4

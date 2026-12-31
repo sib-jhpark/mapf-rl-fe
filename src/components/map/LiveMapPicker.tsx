@@ -3,7 +3,15 @@ import {
   type FleetScale,
 } from "../../app/providers/OperationsContext.tsx";
 import { useLiveMapControl } from "../../app/providers/LiveMapControl.tsx";
+import type { LocalMapState } from "../../contracts/local-map-control.generated.ts";
 import type { Saved } from "../training/experimentMap.ts";
+
+export function isLiveVersion(state: LocalMapState, card: Saved) {
+  const current = state.maps.find((m) => m.mapId === state.activeMapId);
+  return current?.mapType === "catalog"
+    ? current.catalogId === card.mapId && state.activeRevision === card.revision
+    : current?.mapId === card.mapId;
+}
 
 // Live activation takes a server-owned ID. A matching name, clone or sourceMap
 // never gives an editable revision permission to replace the operational map.
@@ -50,11 +58,7 @@ export function LiveMapPicker({
     const preset = state.maps.some(
       (m) => m.mapId === card.mapId && m.mapType !== "catalog",
     );
-    const current = state.maps.find((m) => m.mapId === state.activeMapId);
-    const active = preset
-      ? state.activeMapId === card.mapId
-      : current?.catalogId === card.mapId &&
-        state.activeRevision === card.revision;
+    const active = isLiveVersion(state, card);
     return (
       <button
         disabled={!available}
@@ -85,8 +89,8 @@ export function LiveMapPicker({
               ? "운영 맵 변경"
               : "Activate live"
             : ko
-              ? "운영 반영…"
-              : "Apply to live…"}
+              ? "운영 반영"
+              : "Apply to live"}
       </button>
     );
   }

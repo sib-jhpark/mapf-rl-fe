@@ -51,10 +51,11 @@ const phaseText = {
   held: ["지원 대기", "Held"],
   charge: ["충전 중", "Charging"],
 };
+function rowModel(row: ObserverRow) {
+  return row.robotModel ?? row.vehicle?.type ?? row.equipment?.model ?? "lift";
+}
 function modelName(row: ObserverRow, ko: boolean) {
-  return robotSymbols[row.vehicle?.type ?? row.equipment?.model ?? "lift"][
-    ko ? "ko" : "en"
-  ];
+  return robotSymbols[rowModel(row)][ko ? "ko" : "en"];
 }
 
 function Heading({ yaw }: { yaw: number }) {
@@ -139,8 +140,16 @@ export function FleetRoster({
   const control = !!controlFrame;
   useLayoutEffect(() => collapse(undefined), [slot]);
   const fc = controlFrame ? isFulfillment(controlFrame) : !!rows[0]?.vehicle;
-  const models = fc ? fulfillmentModels : robotModels;
+  const assigned = controlFrame?.robots.flatMap((r) =>
+    r.robotModel ? [r.robotModel] : [],
+  );
+  const models = assigned?.length
+    ? [...new Set(assigned)]
+    : fc
+      ? fulfillmentModels
+      : robotModels;
   const mixed =
+    !!assigned?.length ||
     fc ||
     (controlFrame
       ? isCenterFrame(controlFrame)
@@ -148,9 +157,7 @@ export function FleetRoster({
   const filtered = rows.filter(
     (row) =>
       (!onlyHeld || row.phase === "held") &&
-      (!mixed ||
-        model === "all" ||
-        (row.vehicle?.type ?? row.equipment?.model ?? "lift") === model) &&
+      (!mixed || model === "all" || rowModel(row) === model) &&
       (row.vehicle?.id ?? number(row.slot + 1)).includes(
         query.trim().toUpperCase(),
       ),
@@ -231,7 +238,10 @@ export function FleetRoster({
               ) : (
                 <>
                   <ModelSymbol model={value} />
-                  {robotSymbols[value][ko ? "ko" : "en"]}
+                  {robotSymbols[value][ko ? "ko" : "en"]}{" "}
+                  {assigned?.length
+                    ? assigned.filter((m) => m === value).length
+                    : null}
                 </>
               )}
             </button>
@@ -337,13 +347,7 @@ export function FleetRoster({
                     <i>
                       {mixed ? (
                         <>
-                          <ModelSymbol
-                            model={
-                              row.vehicle?.type ??
-                              row.equipment?.model ??
-                              "lift"
-                            }
-                          />
+                          <ModelSymbol model={rowModel(row)} />
                           <span className="sr-only">{modelName(row, ko)}</span>
                         </>
                       ) : (
@@ -585,7 +589,8 @@ export function SelectedRobot({
                     : row.phase === "charge"
                       ? robotState(row, ko)
                       : loadDetail(frame, slot, ko)
-                : robotState(row, ko)}
+                : (row.robotModel ? modelName(row, ko) + " · " : "") +
+                  robotState(row, ko)}
         </b>
       </div>
       <div className="oh-facts">

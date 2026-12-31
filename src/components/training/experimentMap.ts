@@ -1,3 +1,4 @@
+import type { RobotModel } from "../../domain/robot/types.ts";
 import {
   maxTrainingCells,
   maxExperimentSide,
@@ -22,11 +23,30 @@ export type Grid = {
   sourceMap?: SourceMap;
 };
 export type Saved = Grid & {
+  fleetOptions?: { model: RobotModel; count: number; speed: number }[];
   mapId: string;
   revision: number;
   builtin: boolean;
   digest: string;
 };
+// Only the latest user revision can be the base of a new version.
+export function editableVersions(maps: Saved[]) {
+  const latest = new Map<string, number>();
+  for (const map of maps) {
+    if (!map.builtin && map.revision > (latest.get(map.mapId) ?? -1))
+      latest.set(map.mapId, map.revision);
+  }
+  return latest;
+}
+
+export function cloneGrid(map: Saved): Grid {
+  return {
+    name: map.name.slice(0, 75) + " copy",
+    rows: map.rows,
+    edges: map.edges,
+  };
+}
+
 export function experimentViews({
   builtin,
   sourceMap,
@@ -42,6 +62,7 @@ export function experimentViews({
 }
 export type Point = [number, number];
 export interface Preview {
+  robotModels?: RobotModel[];
   starts: Point[];
   goals: Point[];
   headings: (0 | 1 | 2 | 3)[];

@@ -1,9 +1,16 @@
-import { NumberField, TrainingFields } from "./TrainingControls.tsx";
-import { baselineIds, type Settings } from "./experimentRun.ts";
+import { FieldHelp, NumberField, TrainingFields } from "./TrainingControls.tsx";
+import {
+  episodeRange,
+  type EpisodeBudget,
+  baselineIds,
+  type Settings,
+} from "./experimentRun.ts";
 import type { Grid, Preview } from "./experimentMap.ts";
 
 export function ExperimentFields({
   training,
+  budget,
+  rail = false,
   ko,
   map,
   preview,
@@ -12,6 +19,8 @@ export function ExperimentFields({
   change,
 }: {
   training: boolean;
+  budget?: EpisodeBudget;
+  rail?: boolean;
   ko: boolean;
   map: Grid;
   preview?: Preview;
@@ -20,25 +29,47 @@ export function ExperimentFields({
   change: (patch: Partial<Settings>) => void;
 }) {
   const t = (k: string, e: string) => (ko ? k : e);
-  const common = (
-    <>
-      <NumberField
-        field="seconds"
-        label={t("장면 시간(s)", "Seconds")}
-        compact={!training}
-        disabled={disabled}
-        value={settings.seconds}
-        change={(seconds) => change({ seconds })}
-      />
-      <NumberField
-        field="seed"
-        label="Seed"
-        compact={!training}
-        disabled={disabled}
-        value={settings.seed}
-        change={(seed) => change({ seed })}
-      />
-    </>
+  const estimate = episodeRange(settings.maxGenerations, budget);
+  const episodeLabel = t("예상 학습 에피소드", "Training episodes");
+  const duration = (
+    <NumberField
+      field="seconds"
+      label={
+        training
+          ? t("에피소드 시간(초)", "Episode time (s)")
+          : t("장면 시간(s)", "Seconds")
+      }
+      help={
+        training
+          ? t(
+              "에피소드 하나의 최대 가상 시간입니다. 목표를 달성하면 먼저 끝날 수 있습니다.",
+              "Maximum simulated time per episode. An episode can end sooner.",
+            )
+          : undefined
+      }
+      compact={!training}
+      disabled={disabled}
+      value={settings.seconds}
+      change={(seconds) => change({ seconds })}
+    />
+  );
+  const seed = (
+    <NumberField
+      field="seed"
+      label={training ? t("난수 시드", "Random seed") : t("주문 시드", "Seed")}
+      help={
+        training
+          ? t(
+              "같은 맵과 로봇 구성에서 같은 시드를 사용하면 초기 배치와 주문을 재현할 수 있습니다.",
+              "Repeat the same seed on the same map and fleet to reproduce placements and orders.",
+            )
+          : undefined
+      }
+      compact={!training}
+      disabled={disabled}
+      value={settings.seed}
+      change={(seed) => change({ seed })}
+    />
   );
   const fastOption = (
     <label>
@@ -97,8 +128,32 @@ export function ExperimentFields({
             values={settings}
             change={change}
           >
-            {common}
+            {duration}
           </TrainingFields>
+          <div className="training-caption">
+            <span>{episodeLabel}</span>
+            <FieldHelp
+              label={episodeLabel}
+              text={t(
+                "최대 반복까지 수집하는 기본 및 추가 에피소드 수입니다. 평가용은 제외하며 조기 종료 시 더 적을 수 있습니다.",
+                "Base and optional extra episodes over all iterations. Excludes evaluation. Early stopping reduces the total.",
+              )}
+            />
+            <strong className="ml-auto tabular-nums">
+              {estimate
+                ? estimate.minimum.toLocaleString() +
+                  "–" +
+                  estimate.maximum.toLocaleString() +
+                  (ko ? "개" : "")
+                : "—"}
+            </strong>
+          </div>
+          <details className="training-advanced">
+            <summary className="cursor-pointer font-semibold">
+              {t("고급 학습 설정", "Advanced training settings")}
+            </summary>
+            {seed}
+          </details>
           <div className="map-options grid gap-2">
             {fastOption}
             <label>
@@ -116,20 +171,23 @@ export function ExperimentFields({
           </div>
         </>
       ) : (
-        <div className="mx-row">
-          <NumberField
-            field="robots"
-            label={t("로봇", "Robots")}
-            compact
-            disabled={disabled}
-            value={settings.robots}
-            change={(robots) => change({ robots })}
-          />
-          {common}
+        <div className={rail ? "capa-fields experiment-common" : "mx-row"}>
+          {!settings.fleet && (
+            <NumberField
+              field="robots"
+              label={t("로봇", "Robots")}
+              compact
+              disabled={disabled}
+              value={settings.robots}
+              change={(robots) => change({ robots })}
+            />
+          )}
+          {duration}
+          {seed}
           {fastOption}
         </div>
       )}
-      {firstOrders}
+      {(!rail || training) && firstOrders}
     </>
   );
 }

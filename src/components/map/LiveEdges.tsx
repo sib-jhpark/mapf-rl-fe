@@ -14,10 +14,12 @@ export function LiveEdges({
   ko,
   mapId,
   generation,
+  onApproved,
 }: {
   ko: boolean;
   mapId: string;
   generation: number;
+  onApproved: () => void;
 }) {
   const t = (a: string, b: string) => (ko ? a : b);
   const live = useOperations().snapshot?.map;
@@ -154,6 +156,7 @@ export function LiveEdges({
       await api.applyLiveEdges(mapId, generation, grid.edges ?? []);
       // Keep the draft until the newly approved generation is visible.
       modal.current?.close();
+      onApproved();
     } catch (e) {
       fail(String(e));
     } finally {
@@ -162,12 +165,13 @@ export function LiveEdges({
   }
   return (
     <>
-      <button type="button" className="text-xs px-1" onClick={open}>
-        {t("엣지 편집", "Edit edges")}
+      <button type="button" aria-haspopup="dialog" onClick={open}>
+        {t("운영 엣지 편집", "Edit live edges")}
       </button>
       {createPortal(
         <dialog
           className="mx-dialog mx"
+          aria-label={t("운영 엣지 편집", "Edit live edges")}
           ref={modal}
           onCancel={(e) => {
             if (pending) e.preventDefault();

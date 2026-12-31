@@ -103,6 +103,11 @@ const mapViews = [
   ["list", List, "목록", "List"],
 ] as const;
 
+export type ExperimentPanel = {
+  initial: boolean;
+  onOpen?: () => void;
+};
+
 type HudProps = {
   readings?: import("../map/robotMotion.ts").Reading[];
   operations?: {
@@ -145,6 +150,7 @@ type HudProps = {
   mapActions: ReactNode;
   training: ReactNode;
   trainingSettings: ReactNode;
+  experimentPanel?: ExperimentPanel;
   quality: Quality;
   setQuality: (q: Quality) => void;
 };
@@ -167,7 +173,9 @@ export function ObserverHud(props: HudProps) {
   const [narrow, setNarrow] = useState(
     () => window.matchMedia("(max-width: 899px), (max-height: 600px)").matches,
   );
-  const [railTab, setRailTab] = useState<RailTab>("fleet");
+  const [railTab, setRailTab] = useState<RailTab>(
+    props.experimentPanel?.initial ? "experiment" : "fleet",
+  );
   const liveSidebar = props.operations?.sidebar;
   useEffect(() => {
     if (!liveSidebar) return;
@@ -181,7 +189,9 @@ export function ObserverHud(props: HudProps) {
     props.operations?.slot,
   ]);
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(
+    !!props.experimentPanel?.initial,
+  );
   const rail = narrow ? mobileOpen : !collapsed;
   function setRail(open: boolean) {
     if (narrow) setMobileOpen(open);
@@ -363,7 +373,7 @@ export function ObserverHud(props: HudProps) {
   const toolbar = !clean && (
     <PlanToolbar
       inspecting={inspecting}
-      operating={!!props.operations}
+      hasExperiment={!!props.experimentPanel}
       modes={narrow ? undefined : modes}
       ko={ko}
       plan={props.plan}
@@ -390,7 +400,10 @@ export function ObserverHud(props: HudProps) {
     <ControlRail
       operationalSidebar={props.operations?.sidebar}
       tab={railTab}
-      onTab={setRailTab}
+      onTab={(tab) => {
+        if (tab === "experiment") props.experimentPanel?.onOpen?.();
+        setRailTab(tab);
+      }}
       trainingSettings={
         props.trainingSettings == null ? null : (
           <>
@@ -444,6 +457,7 @@ export function ObserverHud(props: HudProps) {
         <WorkspaceOverview expanded={expanded}>
           <button
             type="button"
+            id={props.operations ? "map-preset-select" : undefined}
             className="control-map-card"
             disabled={!pickMap}
             aria-haspopup="dialog"
@@ -861,24 +875,6 @@ export function ObserverHud(props: HudProps) {
           ko={ko}
           frame={frame}
           clip={clip}
-          trainingOpen={
-            props.trainingSettings == null
-              ? undefined
-              : rail && railTab === "training"
-          }
-          openTraining={() => {
-            setPanel(null);
-            setRailTab("training");
-            setRail(true);
-            requestAnimationFrame(() => {
-              const settings =
-                root.current?.querySelector<HTMLElement>(".rail-training");
-              if (settings) {
-                settings.scrollTop = 0;
-                settings.focus({ preventScroll: true });
-              }
-            });
-          }}
           deliveries={schedule?.[slot]}
           backend={props.backend}
           {...props.transport}

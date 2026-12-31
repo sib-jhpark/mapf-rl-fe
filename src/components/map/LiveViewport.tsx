@@ -16,13 +16,7 @@ import { RobotList } from "../robots/RobotList.tsx";
 import { OrderList } from "../orders/OrderList.tsx";
 import { NodeMoveConfirmation } from "./NodeMoveConfirmation.tsx";
 
-export function LiveViewport({
-  header,
-  sidebar,
-}: {
-  header: ReactNode;
-  sidebar: ReactNode;
-}) {
+export function LiveViewport({ header }: { header: ReactNode }) {
   const ops = useOperations();
   const { state } = useLiveMapControl();
   const { language } = useAppConfig();
@@ -134,7 +128,6 @@ export function LiveViewport({
       active={false}
       live
       empty=""
-      replayGeneration={null}
       mapActions={header}
       training={
         <span className="oh-status" data-active={current} role="status">
@@ -142,7 +135,7 @@ export function LiveViewport({
         </span>
       }
     >
-      {sidebar}
+      {null}
     </MapViewport>
   );
 }

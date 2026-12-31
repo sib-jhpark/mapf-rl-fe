@@ -1,8 +1,73 @@
+import type { Motion } from "./experimentMotion.ts";
 import {
   maxTrainingRobots,
   type TrainingFrame,
   type TrainingResult,
 } from "../../contracts/adapters/localTraining.ts";
+
+import { allRobotModels, type RobotModel } from "../../domain/robot/types.ts";
+import { robotSymbols } from "../map/robotSymbols.ts";
+import type { Saved } from "./experimentMap.ts";
+export type Fleet = Partial<Record<RobotModel, number>>;
+
+export function fleetDefaults(map: Saved): Fleet | undefined {
+  if (!map.fleetOptions?.length) return;
+  return Object.fromEntries(
+    map.fleetOptions.filter((v) => v.count > 0).map((v) => [v.model, v.count]),
+  );
+}
+
+// The catalog lists models in the same slot order as the CAPA worker.
+export function fleetSlots(map: Saved, fleet?: Fleet) {
+  if (!fleet || !map.fleetOptions || !inRange(fleetTotal(fleet), limits.robots))
+    return;
+  return map.fleetOptions.flatMap(({ model }) =>
+    Array.from({ length: fleet[model] ?? 0 }, () => model),
+  );
+}
+
+export function fleetLabel(fleet: Fleet, ko: boolean, motion?: Motion) {
+  return allRobotModels
+    .filter((m) => fleet[m])
+    .map((m) => {
+      const name = robotSymbols[m][ko ? "ko" : "en"] + " × " + fleet[m];
+      const p = motion?.[m];
+      if (!p) return name;
+      return (
+        name +
+        " (" +
+        p.speed +
+        " m/s · " +
+        p.acceleration +
+        "/" +
+        p.deceleration +
+        " m/s² · " +
+        p.jerk +
+        " m/s³)"
+      );
+    })
+    .join(" · ");
+}
+
+export function fleetKey(fleet?: Fleet) {
+  return (
+    fleet &&
+    JSON.stringify(
+      Object.fromEntries(
+        allRobotModels
+          .filter((m) => fleet[m] !== undefined)
+          .map((m) => [m, fleet[m]]),
+      ),
+    )
+  );
+}
+
+export function fleetTotal(fleet: Fleet) {
+  const values = Object.values(fleet);
+  return values.every((n) => Number.isInteger(n) && n >= 0 && n <= 100)
+    ? values.reduce((sum, n) => sum + n, 0)
+    : NaN;
+}
 
 export const localPolicies = {
   astar: "A*",
@@ -38,6 +103,8 @@ export interface Run {
     methods: string[];
     fast: boolean;
     capaSamples?: number;
+    fleet?: Fleet;
+    motion?: Motion;
     remeasure?: boolean;
     policyRun?: string;
     generation?: number;
@@ -54,6 +121,8 @@ export interface Run {
     seq: number;
     stage: string;
     generation: number;
+    parentGeneration?: number;
+    episodeTick?: number | null;
     caseIndex: number;
     caseTotal: number;
     frame?: TrainingFrame;
@@ -78,6 +147,7 @@ export interface Run {
     maximum?: number;
     stddev?: number;
     validSamples?: number;
+    measurementCount?: number;
     measuredAt?: string;
     sourceRun?: string;
     capa?: number;
@@ -156,7 +226,11 @@ export const defaultSettings = {
   fast: false,
   auto: false,
 };
-export type Settings = typeof defaultSettings;
+export type Settings = typeof defaultSettings & {
+  fleet?: Fleet;
+  motion?: Motion;
+  manual?: Partial<Record<RobotModel, boolean>>;
+};
 export const limits = {
   robots: { min: 2, max: maxTrainingRobots },
   maxGenerations: { min: 1, max: 100 },
@@ -172,6 +246,7 @@ export function workloadFrom({ robots, seed, ticks }: Run["config"]) {
 export function settingsFrom(config: Run["config"]): Settings {
   return {
     ...workloadFrom(config),
+    ...(config.motion ? { motion: config.motion } : {}),
     maxGenerations: config.maxGenerations,
     fast: config.fast,
     auto: config.mode === "train" && config.methods.length > 0,
@@ -190,6 +265,8 @@ export function runConfig(
     mapId: map.mapId,
     revision: map.revision,
     mode,
+    ...(settings.motion ? { motion: settings.motion } : {}),
+    ...(settings.fleet ? { fleet: settings.fleet } : {}),
     robots,
     seed,
     ticks: seconds * ticksPerSecond,
@@ -213,7 +290,76 @@ export function compatiblePhysics(c: Run["config"]) {
   );
 }
 
-// EngineConfig::warehouse() for the versioned one-metre profile only.
-export function experimentSpeedLimit(config: Run["config"]) {
-  return compatiblePhysics(config) ? 1 : undefined;
+export type ExperimentLimits = number | Partial<Record<RobotModel, number>>;
+export function experimentSpeedLimit(
+  config: Run["config"],
+  map: Saved,
+): ExperimentLimits | undefined {
+  if (!compatiblePhysics(config)) return;
+  if (!config.fleet) return 1;
+  return Object.fromEntries(
+    (map.fleetOptions ?? []).map(({ model, speed }) => [
+      model,
+      config.motion?.[model]?.speed ?? speed,
+    ]),
+  );
+}
+
+// Catalog runs are scoped to one map revision. A newer rejected attempt never
+// supersedes a previously accepted policy.
+export type FinalPolicy = Policy & { run: Run; id: string };
+export function finalPolicy(runs: Run[]): FinalPolicy | undefined {
+  const candidates = runs
+    .filter(
+      (r) =>
+        r.config.mode === "train" &&
+        r.status === "COMPLETED" &&
+        compatiblePhysics(r.config) &&
+        r.policies?.length,
+    )
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  let fallback: FinalPolicy | undefined;
+  for (const run of candidates) {
+    const policies = [...(run.policies ?? [])].sort(
+      (a, b) => b.generation - a.generation,
+    );
+    for (const policy of policies) {
+      const choice = {
+        ...policy,
+        run,
+        id: run.runId + "/" + policy.generation,
+      };
+      if (policy.accepted) return choice;
+      fallback ??= choice;
+    }
+  }
+  return fallback;
+}
+
+export type EpisodeBudget = {
+  first: number;
+  subsequent: number;
+  extraPerIteration: number;
+};
+
+export function episodeRange(iterations: number, budget?: EpisodeBudget) {
+  if (!budget || !inRange(iterations, limits.maxGenerations)) return;
+  const { first, subsequent, extraPerIteration } = budget;
+  if (
+    ![first, subsequent, extraPerIteration].every(Number.isSafeInteger) ||
+    first < 1 ||
+    subsequent < 1 ||
+    extraPerIteration < 0
+  )
+    return;
+  const minimum = first + (iterations - 1) * subsequent;
+  const maximum = minimum + iterations * extraPerIteration;
+  return Number.isSafeInteger(maximum) ? { minimum, maximum } : undefined;
+}
+
+export function trainingSummary(c: Run["config"], ko: boolean) {
+  const duration = c.ticks / ticksPerSecond;
+  return ko
+    ? `최대 학습 반복 ${c.maxGenerations}회 · 에피소드당 최대 ${duration}초 · 난수 시드 ${c.seed}`
+    : `Up to ${c.maxGenerations} iterations · ${duration}s per episode · Random seed ${c.seed}`;
 }

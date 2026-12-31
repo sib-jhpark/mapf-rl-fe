@@ -1,3 +1,4 @@
+import { isRobotModel } from "../../domain/robot/types.ts";
 // Local-only Core 1.0.0 snapshots and opt-in 1.1.0 motion windows.
 // Simulation samples stay separate from the operational snapshot and command store.
 const states = [
@@ -163,6 +164,7 @@ export function validFrame(frame: TrainingFrame, cellLimit = maxTrainingCells) {
         Number.isFinite(r.x) &&
         Number.isFinite(r.y) &&
         validCount(r.heading, 0, 3) &&
+        (r.robotModel == null || isRobotModel(r.robotModel)) &&
         (r.yawRadians == null || Number.isFinite(r.yawRadians)) &&
         point(r.goal) &&
         validCount(r.jobs) &&
@@ -276,6 +278,7 @@ export function adaptTraining(value: unknown): TrainingSnapshot {
 
 /** The warehouse fixture loops. A DEV capture includes its final boundary and stops. */
 export interface Trajectory {
+  robotModels?: import("../../domain/robot/types.ts").RobotModel[];
   cargoFrames?: PayloadPose[][];
   transfers?: Transfer[];
   contractVersion: "1.0.0";
@@ -341,6 +344,10 @@ export function adaptTrajectory(
     throw new Error("Invalid transfer schedule");
   if (
     c?.contractVersion !== "1.0.0" ||
+    (c.robotModels != null &&
+      (!Array.isArray(c.robotModels) ||
+        c.robotModels.length !== n ||
+        !c.robotModels.every(isRobotModel))) ||
     c.kind !== kind ||
     typeof c.scene !== "string" ||
     c.tickMs !== 100 ||

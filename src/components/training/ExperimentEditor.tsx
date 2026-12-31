@@ -1,4 +1,9 @@
-import { LiveMapPicker } from "../map/LiveMapPicker.tsx";
+import { centerCount } from "./centerLayout.ts";
+import type { DemoSource } from "../map/MapViewport.tsx";
+import { useLiveMapControl } from "../../app/providers/LiveMapControl.tsx";
+import { useOperations } from "../../app/providers/OperationsContext.tsx";
+import { LiveEdges } from "../map/LiveEdges.tsx";
+import { LiveMapPicker, isLiveVersion } from "../map/LiveMapPicker.tsx";
 import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
 import { EdgeEditor } from "../map/EdgeEditor.tsx";
 import { validEdge, type Edge } from "../map/edges.ts";
@@ -12,6 +17,7 @@ import {
 import type { Run } from "./experimentRun.ts";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent,
@@ -21,6 +27,8 @@ import { drawMapNode } from "../map/drawMapNode.ts";
 import { defaultApiClient } from "../../services/api/client.ts";
 import { generateUuidV4 } from "../../utils/ids/ids.ts";
 import {
+  editableVersions,
+  cloneGrid,
   experimentViews,
   floor,
   checkGrid,
@@ -99,7 +107,8 @@ const blank = () => ({
   rows: Array<string>(20).fill(".".repeat(32)),
 });
 export function ExperimentEditor({
-  create,
+  editing: initialEditing,
+  saved,
   copyMap,
   onOperations,
   blocked,
@@ -111,12 +120,13 @@ export function ExperimentEditor({
   close,
   history,
 }: {
-  create: boolean;
+  editing: boolean;
+  saved: (map: Saved) => void;
   copyMap: ReactNode;
   onOperations: () => void;
   blocked: boolean;
   catalogError: string;
-  demo: () => void;
+  demo: (source: DemoSource) => void;
   maps: Saved[];
   ko: boolean;
   choose: (m: Saved) => void;
@@ -128,9 +138,18 @@ export function ExperimentEditor({
     file = useRef<HTMLInputElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
   const [resume, setResume] = useState(() => sessionStorage.getItem(draftKey));
-  const [draft, setDraft] = useState<Grid | undefined>(() =>
-      create && !resume ? blank() : undefined,
-    ),
+  const [editing, setEditing] = useState(initialEditing);
+  const { state, available } = useLiveMapControl();
+  const { transportMode } = useOperations();
+  const live = transportMode === "LIVE_WEBSOCKET" ? state : null;
+  const current = live?.maps.find((m) => m.mapId === live.activeMapId);
+  const latest = useMemo(() => editableVersions(maps), [maps]);
+  const activeMap = live && maps.find((map) => isLiveVersion(live, map));
+  const catalog =
+    editing && activeMap
+      ? [activeMap, ...maps.filter((m) => m !== activeMap)]
+      : maps;
+  const [draft, setDraft] = useState<Grid>(),
     [base, setBase] = useState<Saved>(),
     [brush, setBrush] = useState("#"),
     [mode, setMode] = useState("pen");
@@ -187,8 +206,10 @@ export function ExperimentEditor({
       )
     )
       return;
+    dialog.current?.scrollTo(0, 0);
     setEdgeMode(edges);
     setDraft(g);
+    drag.current = undefined;
     setBase(source);
     setUndo([]);
     setRedo([]);
@@ -202,7 +223,7 @@ export function ExperimentEditor({
     setMode("pen");
   };
   function update(rows: string[], edges = draft?.edges) {
-    if (!draft) return;
+    if (!draft || pending) return;
     point(([x, y]) => [
       Math.min(rows[0].length - 1, x),
       Math.min(rows.length - 1, y),
@@ -334,8 +355,22 @@ export function ExperimentEditor({
           base ? "maps/" + base.mapId + "/versions" : "maps",
           { ...input, previous: base?.revision ?? 0 },
         );
+        checkGrid(map);
         sessionStorage.removeItem(draftKey);
-        choose(map);
+        saved(map);
+        setResume(null);
+        setDraft(undefined);
+        setEditing(false);
+        setNotice(
+          map.name +
+            " · v" +
+            map.revision +
+            t(
+              " 저장 완료 · 운영에는 반영되지 않았습니다.",
+              " saved. Live map unchanged.",
+            ),
+        );
+        dialog.current?.scrollTo(0, 0);
       }
     } catch (e) {
       setError(String(e));
@@ -350,10 +385,19 @@ export function ExperimentEditor({
     try {
       const saved = JSON.parse(resume!);
       const source = maps.find(
-        (m) =>
-          keyOf(m) === saved.source &&
-          !maps.some((v) => v.mapId === m.mapId && v.revision > m.revision),
+        (m) => keyOf(m) === saved.source && latest.get(m.mapId) === m.revision,
       );
+      if (
+        saved.source &&
+        !source &&
+        !window.confirm(
+          t(
+            "원본이 최신 버전이 아닙니다. 새 맵으로 이어서 편집할까요?",
+            "The original is unavailable or outdated. Resume as a new map?",
+          ),
+        )
+      )
+        return;
       start(
         {
           ...checkGrid({ ...saved, name: saved.name?.trim() || "My map" }),
@@ -371,9 +415,7 @@ export function ExperimentEditor({
     <dialog
       className="mx-dialog mx"
       aria-label={
-        draft || create
-          ? t("맵 제작", "Create map")
-          : t("맵 선택", "Select map")
+        editing ? t("맵 편집기", "Map editor") : t("맵 선택", "Select map")
       }
       ref={dialog}
       onCancel={(e) => {
@@ -383,20 +425,28 @@ export function ExperimentEditor({
     >
       <div className="mx-row">
         <OperationsAlarms compact />
-        <strong>
-          {draft || create
-            ? t("2D 관제 · 맵 제작", "2D Ops · Map editor")
-            : t("맵 선택", "Select map")}
+        <strong className="text-base">
+          {editing ? t("맵 편집기", "Map editor") : t("맵 선택", "Select map")}
         </strong>
-        {!draft && !create && (
-          <>
-            <LiveMapPicker maps={maps} ko={ko} onOperations={onOperations} />
-            {copyMap}
-          </>
+        {draft && (
+          <span>
+            {base ? base.name + " · v" + base.revision : t("새 맵", "New map")}
+          </span>
         )}
         <span style={{ flex: 1 }} />
         {draft ? (
           <>
+            <button
+              disabled={pending}
+              onClick={() => {
+                setResume(sessionStorage.getItem(draftKey));
+                setDraft(undefined);
+                setNotice("");
+                setError("");
+              }}
+            >
+              {t("목록으로", "Back to maps")}
+            </button>
             <button onClick={() => exportGrid(draft)}>JSON ↓</button>
             <button disabled={pending} onClick={() => submit(false)}>
               {t("검증", "Validate")}
@@ -408,11 +458,14 @@ export function ExperimentEditor({
             >
               {base
                 ? t("새 버전 저장", "Save revision")
-                : t("저장 후 선택", "Save and select")}
+                : t("새 맵 저장", "Save new map")}
             </button>
           </>
-        ) : (
+        ) : editing ? (
           <>
+            <button className="primary" onClick={() => start(blank())}>
+              ＋ {t("새 맵", "New map")}
+            </button>
             {resume && (
               <>
                 <button className="primary" onClick={resumeDraft}>
@@ -422,7 +475,6 @@ export function ExperimentEditor({
                   onClick={() => {
                     sessionStorage.removeItem(draftKey);
                     setResume(null);
-                    if (create) setDraft(blank());
                   }}
                 >
                   {t("초안 삭제", "Discard draft")}
@@ -449,15 +501,25 @@ export function ExperimentEditor({
                 }
               }}
             />
-            {create ? (
-              <button className="mx-map-action" onClick={() => start(blank())}>
-                ＋ {t("새 맵", "New map")}
-              </button>
-            ) : (
-              <button disabled={blocked} onClick={demo}>
-                {t("시연으로", "Demo")}
-              </button>
-            )}
+            <button onClick={() => setEditing(false)}>
+              {t("맵 선택", "Select map")}
+            </button>
+          </>
+        ) : (
+          <>
+            <LiveMapPicker maps={maps} ko={ko} onOperations={onOperations} />
+            <button disabled={blocked} onClick={() => demo("fulfillment")}>
+              {t("FC-100 시연 · 100대", "FC-100 demo · 100 robots")}
+            </button>
+            <button disabled={blocked} onClick={() => demo("preview")}>
+              {t(
+                `물류센터 시연 · ${centerCount}대`,
+                `Distribution Center demo · ${centerCount} robots`,
+              )}
+            </button>
+            <button className="mx-map-action" onClick={() => setEditing(true)}>
+              {t("맵 편집기", "Map editor")}
+            </button>
           </>
         )}
         <button disabled={pending} onClick={exit}>
@@ -467,7 +529,8 @@ export function ExperimentEditor({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {!draft && !create && catalogError && <p role="alert">{catalogError}</p>}
+      {!draft && notice && <p role="status">{notice}</p>}
+      {!draft && catalogError && <p role="alert">{catalogError}</p>}
       {blocked && (
         <p role="status">
           {t(
@@ -477,99 +540,131 @@ export function ExperimentEditor({
         </p>
       )}
       {!draft ? (
-        create ? (
-          <p className="p-3">
-            {t("이어서 편집할 초안이 있습니다.", "A saved draft is available.")}
-          </p>
-        ) : (
+        <>
+          {editing && live && current && (
+            <div className="mx-row rounded-xl bg-[var(--apple-blue-light)] px-3 py-2">
+              <strong>
+                {t("운영 중", "Live")} ·{" "}
+                {current.name ??
+                  (current.mapType === "mega"
+                    ? t("메가 맵", "Mega")
+                    : t("표준 맵", "Standard"))}{" "}
+                {current.revision && " · v" + current.revision}
+              </strong>
+              <small>
+                {t(
+                  "통행 규칙만 바꾸려면 운영 엣지를 편집한 뒤 승인하세요.",
+                  "Edit and approve live edges to change routing only.",
+                )}
+              </small>
+              {copyMap}
+              {available ? (
+                <LiveEdges
+                  key={live.activeMapId + "/" + live.generation}
+                  ko={ko}
+                  mapId={live.activeMapId}
+                  generation={live.generation}
+                  onApproved={close}
+                />
+              ) : (
+                <span>
+                  {t("운영 연결 대기", "Waiting for live connection")}
+                </span>
+              )}
+            </div>
+          )}
           <div className="mx-cards">
-            {maps.map((m) => {
+            {catalog.map((m) => {
+              const editable = latest.get(m.mapId) === m.revision;
+              const active = m === activeMap;
+              const editCopy = () => start(cloneGrid(m));
               const views = experimentViews(m);
-              const runs = history.filter((r) => keyOf(r.config) === keyOf(m));
+              const runs = editing
+                ? []
+                : history.filter((r) => keyOf(r.config) === keyOf(m));
               return (
                 <article key={keyOf(m)}>
                   <button
                     className="mx-pick"
-                    disabled={blocked}
-                    onClick={() => choose(m)}
+                    disabled={!editing && blocked}
+                    onClick={
+                      editing
+                        ? editable
+                          ? () => start(m, m)
+                          : editCopy
+                        : () => choose(m)
+                    }
                   >
                     <Mini grid={m} />
                     <span className="text-[var(--apple-blue)]">
-                      {t("실험에서 열기", "Open in experiment")}
+                      {editing
+                        ? editable
+                          ? t("수정", "Edit")
+                          : t("복제 후 수정", "Edit a copy")
+                        : t("실험에서 열기", "Open in experiment")}
                     </span>
                     <strong>
-                      {m.name} · v{m.revision}
+                      {m.name} · v{m.revision}{" "}
+                      {editing && active && t(" · 운영 중", " · Live")}
                     </strong>
-                    <small>
-                      {size(m.rows)} · {t("작업 지점", "Jobs")}{" "}
-                      {m.rows.join("").split("W").length - 1} ·{" "}
-                      {views.spatial
-                        ? t("2D / 2D 관제 / 3D", "2D / 2D Ops / 3D")
-                        : views.classic
-                          ? t("2D / 2D 관제", "2D / 2D Ops")
-                          : t("2D 관제 전용", "2D Ops only")}
-                    </small>
-                    <small>
-                      {t("실행", "Runs")} {runs.length} · CAPA{" "}
-                      {runs
-                        .find((r) => r.latestCapa != null)
-                        ?.latestCapa?.toFixed(1) ?? "—"}
-                    </small>
+                    {editing ? (
+                      <small>
+                        {size(m.rows)} ·{" "}
+                        {m.builtin
+                          ? t("기본 제공", "Built-in")
+                          : editable
+                            ? t("최신 버전", "Latest revision")
+                            : t("이전 버전", "Past revision")}
+                      </small>
+                    ) : (
+                      <>
+                        <small>
+                          {size(m.rows)} · {t("작업 지점", "Jobs")}{" "}
+                          {m.rows.join("").split("W").length - 1} ·{" "}
+                          {views.spatial
+                            ? t("2D / 2D 관제 / 3D", "2D / 2D Ops / 3D")
+                            : views.classic
+                              ? t("2D / 2D 관제", "2D / 2D Ops")
+                              : t("2D 관제 전용", "2D Ops only")}
+                        </small>
+                        <small>
+                          {t("실행", "Runs")} {runs.length} · CAPA{" "}
+                          {runs
+                            .find((r) => r.latestCapa != null)
+                            ?.latestCapa?.toFixed(1) ?? "—"}
+                        </small>
+                      </>
+                    )}
                   </button>
                   <div className="mx-row">
-                    {
+                    {editing ? (
+                      <>
+                        {editable && (
+                          <button onClick={editCopy}>
+                            {t("복제", "Clone")}
+                          </button>
+                        )}
+                        <button onClick={() => exportGrid(m)}>JSON ↓</button>
+                      </>
+                    ) : (
                       <LiveMapPicker
                         card={m}
                         maps={maps}
                         ko={ko}
                         onOperations={onOperations}
                       />
-                    }
-                    <button onClick={() => exportGrid(m)}>JSON ↓</button>
-                    <button
-                      onClick={() => {
-                        start(
-                          {
-                            name: (m.name + " copy").slice(0, 80),
-                            rows: m.rows,
-                            edges: m.edges,
-                          },
-                          undefined,
-                          true,
-                        );
-                      }}
-                    >
-                      {t("엣지 편집 복사본", "Edit edges on copy")}
-                    </button>
-                    <button
-                      onClick={() =>
-                        start({
-                          name: (m.name + " copy").slice(0, 80),
-                          rows: m.rows,
-                          edges: m.edges,
-                        })
-                      }
-                    >
-                      {t("복제", "Clone")}
-                    </button>
-                    {!m.builtin &&
-                      !maps.some(
-                        (x) => x.mapId === m.mapId && x.revision > m.revision,
-                      ) && (
-                        <button onClick={() => start(m, m)}>
-                          {t("편집", "Edit")}
-                        </button>
-                      )}
+                    )}
                   </div>
                 </article>
               );
             })}
           </div>
-        )
+        </>
       ) : (
         <>
           <div className="mx-row">
             <input
+              disabled={pending}
               aria-label="Name"
               maxLength={80}
               value={draft.name}
@@ -611,10 +706,16 @@ export function ExperimentEditor({
             >
               {t("크기 적용", "Resize")}
             </button>
-            <button disabled={!undo.length} onClick={() => historyStep(true)}>
+            <button
+              disabled={pending || !undo.length}
+              onClick={() => historyStep(true)}
+            >
               ↶ {t("실행 취소", "Undo")}
             </button>
-            <button disabled={!redo.length} onClick={() => historyStep(false)}>
+            <button
+              disabled={pending || !redo.length}
+              onClick={() => historyStep(false)}
+            >
               ↷ {t("다시 실행", "Redo")}
             </button>
             <input

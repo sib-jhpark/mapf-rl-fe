@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cloneGrid,
+  editableVersions,
   experimentViews,
   floor,
   importMap,
@@ -156,4 +158,36 @@ test("live incoming and outgoing links match editor rules and default to two-way
     graph.nodeIncomingEdges.get(1).map((e) => e.fromNodeId),
     [4],
   );
+});
+
+test("only the latest user map can receive a new revision, regardless of display order", () => {
+  const latest = editableVersions([
+    { mapId: "a", revision: 3 },
+    { mapId: "a", revision: 1 },
+    { mapId: "b", revision: 1 },
+    { mapId: "demo", revision: 4, builtin: true },
+    { mapId: "b", revision: 2 },
+  ]);
+  assert.deepEqual(
+    [...latest],
+    [
+      ["a", 3],
+      ["b", 2],
+    ],
+  );
+});
+
+test("a copy keeps geometry and routing without inheriting live identity", () => {
+  const rows = ["...", "..."];
+  const edges = [[0, 0, 1, 0, 1]];
+  const copy = cloneGrid({
+    mapId: "live",
+    revision: 4,
+    name: "A".repeat(80),
+    builtin: true,
+    sourceMap: { mapId: "live", generation: 8 },
+    rows,
+    edges,
+  });
+  assert.deepEqual(copy, { name: "A".repeat(75) + " copy", rows, edges });
 });

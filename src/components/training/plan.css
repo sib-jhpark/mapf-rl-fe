@@ -206,7 +206,6 @@
     .oh-speed,
     .oh-options button,
     .oh-options label,
-    .oh-details,
     .plan-tools button
   ) {
   background: var(--soft);
@@ -935,6 +934,7 @@
 }
 .control-models {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   padding: 4px;
 }
@@ -1300,4 +1300,270 @@
   .amr-hud.control-hud .plan-tools {
     padding-block: 1px;
   }
+}
+
+.rail-training > section.capa-rail {
+  padding-block: 6px 0;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.capa-rail h2 {
+  font-weight: 700;
+  font-size: 14px;
+}
+.capa-rail :is(p, [role="status"]) {
+  color: var(--muted);
+}
+.capa-rail [role="alert"] {
+  color: var(--warning);
+}
+.capa-history {
+  background: var(--soft);
+  padding: 6px 8px;
+  border-radius: 8px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.capa-history summary {
+  cursor: pointer;
+}
+.amr-hud .capa-history button {
+  width: 100%;
+  white-space: normal;
+}
+.capa-rail :is(button, input[type="checkbox"], select):enabled {
+  cursor: pointer;
+  accent-color: var(--gold);
+  color: var(--gold);
+}
+.capa-rail button:disabled {
+  opacity: 0.5;
+}
+.capa-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.capa-fields label {
+  color: var(--muted);
+}
+.amr-hud.control-hud .capa-fields :is(input, select) {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 3px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--paper);
+  font-weight: 600;
+  background: var(--soft);
+}
+.capa-results {
+  width: 100%;
+  table-layout: fixed;
+  text-align: right;
+  line-height: 1.25;
+}
+.capa-results :is(th, td) {
+  text-align: right;
+  padding: 2px 3px;
+  border-bottom: 1px solid var(--line);
+}
+.amr-hud .capa-rail button:not(.rail-command) {
+  min-height: 26px;
+}
+.capa-results thead th {
+  padding-block: 5px;
+  font-size: 11px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.capa-results th:first-child {
+  text-align: left;
+  width: 41%;
+}
+.capa-results th:last-child {
+  width: 12%;
+}
+.capa-results label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.capa-results input {
+  flex: none;
+}
+.capa-results td:first-of-type {
+  font-weight: 700;
+}
+.capa-results tr[data-selected="true"] {
+  background: var(--selected);
+  color: var(--gold);
+}
+@container rail (max-width:320px) {
+  .capa-results {
+    font-size: 11px;
+  }
+  .capa-results th:first-child {
+    width: 39%;
+  }
+}
+.capa-footer {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 4px var(--card);
+  background: var(--card);
+  display: grid;
+  gap: 5px;
+  padding-block: 8px 3px;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+.capa-fleet {
+  min-width: 0;
+  border-block: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+.capa-fleet > small {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted, inherit);
+}
+.capa-fleet .capa-fields,
+.capa-fields.capa-timing {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.capa-fleet .fleet-row {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.85fr) minmax(0, 1fr);
+  align-items: center;
+  font-weight: 600;
+}
+.capa-fleet .fleet-head,
+.fleet-motion small {
+  font-size: 11px;
+  color: var(--muted, inherit);
+  margin-top: 6px;
+}
+.fleet-motion {
+  margin-top: 8px;
+}
+.fleet-motion summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fleet-detail {
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.fleet-detail label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+}
+.fleet-detail .capa-fields label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  margin-top: 4px;
+}
+.capa-fleet input:disabled {
+  opacity: 0.65;
+}
+.capa-fleet input[aria-invalid="true"] {
+  outline: 1px solid var(--status-danger, #dc2626);
+}
+.capa-fleet small[role="alert"] {
+  color: var(--status-danger, #dc2626);
+}
+.mx .capa-fleet input[type="number"]:not(.training-input) {
+  width: 100%;
+}
+.capa-history button {
+  flex-direction: column;
+  gap: 1px;
+}
+@container rail (max-width: 310px) {
+  .capa-fields label {
+    font-size: 11px;
+  }
+  .amr-hud.control-hud .capa-fields input {
+    padding-inline: 4px;
+  }
+}
+
+.rail-training > section.experiment-setup {
+  padding-block: 6px 10px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.experiment-common > label:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  grid-column: 1/-1;
+}
+.amr-hud.control-hud .experiment-common input[type="checkbox"] {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+.experiment-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.amr-hud.control-hud .experiment-modes button {
+  font-weight: 600;
+  min-height: 30px;
+  border-radius: 9px;
+}
+.amr-hud.control-hud .experiment-modes button[aria-pressed="true"] {
+  background: var(--card);
+  box-shadow: 0 1px 3px #0001;
+}
+.capa-samples,
+.policy-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.capa-samples select {
+  min-width: 76px;
+  padding: 4px 8px;
+}
+.policy-link {
+  color: var(--muted);
+  font-size: 12px;
+}
+.amr-hud.control-hud .policy-link button {
+  color: var(--gold);
+  flex: none;
+  font-weight: 600;
+}
+.policy-state {
+  font-size: 10px;
+  display: block;
+  color: var(--muted);
+}
+.capa-results tr[aria-disabled="true"] {
+  opacity: 0.55;
+}
+.capa-results tr[aria-disabled="true"] label {
+  cursor: not-allowed;
+}
+.amr-hud.control-hud .map-training .capa-footer button {
+  width: 100%;
 }

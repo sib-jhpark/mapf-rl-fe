@@ -290,19 +290,11 @@
 }
 
 @media (min-width: 620px) {
-  .mx-experiment .map-fields {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
   .mx-experiment .map-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-.ops-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
 .workspace-bar {
   background: var(--apple-surface);
   color: var(--apple-text-primary);
@@ -335,7 +327,7 @@
   gap: 4px;
 }
 .workspace-overview .control-map-card {
-  width: auto;
+  flex: 0 0 clamp(200px, 20vw, 260px);
   max-width: 100%;
 }
 .workspace-overview .control-map-card span,
@@ -343,19 +335,57 @@
   display: none;
 }
 .workspace-overview .control-metrics {
-  flex: 1 1 340px;
-  gap: 0;
+  flex: 1 1 280px;
+  grid-template-columns: repeat(4, minmax(0, 92px)) minmax(0, 120px);
+  justify-content: center;
+  gap: 16px;
+}
+.workspace-overview .control-metrics > div {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+.workspace-overview .control-metrics > div + div::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  height: 14px;
+  top: calc(50% - 7px);
+  border-left: 1px solid var(--line);
+}
+.workspace-overview .control-metrics small {
+  display: none;
 }
 .workspace-overview .control-metrics b {
   font-size: 13px;
   margin-left: 0;
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-overview .control-metrics > div:last-child b {
+  min-width: 6ch;
+}
+@container metric-row (max-width: 551px) {
+  .workspace-overview .control-metrics > div {
+    flex-direction: column;
+    gap: 1px;
+    text-align: center;
+  }
+  .workspace-overview .control-metrics > div > span {
+    font-size: 10px;
+    white-space: normal;
+  }
 }
 .workspace-overview .mx-actions {
+  /* Keep the experiment action's column when switching back to live. */
+  display: grid;
+  grid-template-columns: max-content 13em;
   margin-left: 0;
 }
 .workspace-overview .mx-actions button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 30px;
   padding: 4px 8px;
@@ -363,6 +393,19 @@
   background: var(--apple-surface-subtle);
   color: var(--paper);
   font-weight: 500;
+}
+@media (max-width: 740px) {
+  .workspace-overview .mx-actions {
+    grid-template-columns: repeat(2, 32px);
+  }
+  .workspace-overview .mx-actions button {
+    position: relative;
+  }
+  .workspace-overview .mx-actions .oh-warning {
+    position: absolute;
+    top: 0;
+    right: 2px;
+  }
 }
 .workspace-overview
   .mx-actions
@@ -383,14 +426,13 @@
     flex-basis: 100%;
   }
 }
-@media (max-width: 650px) {
+@media (max-width: 900px) {
+  .workspace-overview .control-map-card {
+    flex: 1 1 0;
+  }
   .workspace-overview .control-metrics {
     order: 1;
     flex-basis: 100%;
-  }
-  .workspace-overview .control-metrics > div {
-    flex-direction: column;
-    gap: 1px;
   }
 }
 .control-overview button.control-map-card {
@@ -403,29 +445,16 @@
   color: var(--paper);
 }
 .control-overview button.control-map-card strong {
+  flex: 1;
+  margin-left: 0;
   white-space: nowrap;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .control-overview button.control-map-card svg {
   flex: none;
   color: var(--gold);
-}
-.ops-actions {
-  display: grid;
-  gap: 8px;
-}
-.ops-actions button,
-.ops-actions button span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.ops-actions button {
-  justify-content: flex-start;
-  padding: 8px;
-  background: var(--selected);
-  border-radius: 10px;
 }
 .rail-training .oh-sources {
   display: flex;
@@ -440,8 +469,46 @@
 .mx-dialog .mx-live-choice[aria-pressed="true"] {
   background: var(--selected);
 }
-.workspace-overview .control-map-card strong {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.25;
+
+.map-fields,
+.training-caption {
+  position: relative;
+}
+.training-caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+}
+.map-fields .training-caption {
+  position: static;
+}
+.training-info {
+  display: inline-flex;
+}
+.training-caption .training-info button {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0;
+  color: var(--apple-blue);
+}
+.training-info span:not([hidden]) {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  top: 26px;
+  background: var(--apple-surface, Canvas);
+  color: var(--apple-text-primary, CanvasText);
+  border: 1px solid var(--apple-border);
+  border-radius: 10px;
+  padding: 10px;
+  line-height: 1.6;
+  box-shadow: 0 4px 14px #0002;
+}
+.training-advanced[open] summary {
+  margin-bottom: 6px;
 }

@@ -10,10 +10,9 @@ import {
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { isTrainingActive } from "../../contracts/adapters/localTraining.ts";
 import { generateUuidV4 } from "../../utils/ids/ids.ts";
-import { OfflineBaselines } from "./OfflineBaselines.tsx";
 import { TrainingResults } from "./TrainingResults.tsx";
-import { MapViewport } from "../map/MapViewport.tsx";
-import { trainingDefaults } from "./experimentRun.ts";
+import { MapViewport, type DemoSource } from "../map/MapViewport.tsx";
+import { trainingDefaults, ticksPerSecond } from "./experimentRun.ts";
 import { useTraining } from "./useTraining.ts";
 
 const muted = "text-[#636369] dark:text-[#A1A1A6]";
@@ -21,8 +20,16 @@ const warning = "rounded-xl bg-amber-500/10 p-3 text-[var(--status-warning)]";
 
 export const TrainingPanel = memo(function TrainingPanel({
   mapActions,
+  demoSource,
+  openMapTab,
+  common,
+  benchmarkError,
 }: {
   mapActions: ReactNode;
+  demoSource: DemoSource;
+  openMapTab?: (tab: "training" | "capa") => void;
+  common: boolean;
+  benchmarkError: string;
 }) {
   const ko = useAppConfig().language === "ko";
   const { snapshot, readError, writeError, stale, pending, submit, motion } =
@@ -80,8 +87,8 @@ export const TrainingPanel = memo(function TrainingPanel({
     if (
       window.confirm(
         ko
-          ? "이 학습을 중단할까요? 진행 중인 시도는 완료되지 않습니다."
-          : "Stop this run? The active attempt will remain incomplete.",
+          ? "이 학습을 중단할까요? 진행 중인 학습 반복은 완료되지 않습니다."
+          : "Stop this run? The current iteration will remain incomplete.",
       )
     )
       void submit({ requestId: generateUuidV4(), runId: run.runId });
@@ -114,7 +121,13 @@ export const TrainingPanel = memo(function TrainingPanel({
       active={active}
       context={p ? "G" + p.generation + " · " + (live ? stage : state) : state}
       runId={run?.runId}
-      replayGeneration={p?.replayGeneration ?? null}
+      demoSource={demoSource}
+      experimentPanel={{
+        initial: common,
+        onOpen: () => {
+          if (!active && !common) openMapTab?.("capa");
+        },
+      }}
       progress={p}
       wantMotion={motion}
       live={live}
@@ -155,10 +168,24 @@ export const TrainingPanel = memo(function TrainingPanel({
           connected={connected}
           status={readError ? (ko ? "연결 끊김" : "Disconnected") : trainer}
         />
+        {!active && !common && !openMapTab && (
+          <p role="status">
+            {benchmarkError ||
+              (ko ? "실험 맵 연결 대기 중" : "Waiting for the experiment map")}
+          </p>
+        )}
+        {!active && openMapTab && (
+          <button
+            className="text-blue-600 dark:text-blue-400"
+            onClick={() => openMapTab(common ? "training" : "capa")}
+          >
+            {ko ? "맵 실험 열기" : "Open map experiment"}
+          </button>
+        )}
         <p className={`leading-relaxed ${muted}`}>
           {ko
-            ? "모델 기반 강화학습으로 로봇별 이동 정책을 학습합니다. 운영 로봇에는 배포되지 않습니다."
-            : "Model-based reinforcement learning for local robot control. No deployment to the operational fleet."}
+            ? "공통 학습에서는 단일 기종으로 이동 정책을 학습합니다. 운영 로봇에는 배포되지 않습니다."
+            : "General training uses a single robot profile. Policies are not deployed to operational robots."}
         </p>
         {readError ? (
           <p role="alert" className={warning}>
@@ -202,7 +229,7 @@ export const TrainingPanel = memo(function TrainingPanel({
                       ? ko
                         ? "초기 기준 · Yield"
                         : "Initial · Yield"
-                      : `${ko ? "학습 시도" : "Attempt"} ${p.generation} / ${run.maxGenerations}`}
+                      : `${ko ? "학습 반복" : "Iteration"} ${p.generation} / ${run.maxGenerations}`}
                   </span>
                   {p.generation > 0 && (
                     <span>
@@ -235,8 +262,16 @@ export const TrainingPanel = memo(function TrainingPanel({
                       p.stage === "COLLECT" ? (ko ? "최대 " : "up to ") : ""
                     }
                   >
-                    {ko ? "장면" : "Case"}
+                    {ko ? "에피소드" : "Episode"}
                   </TrainingMeter>
+                )}
+                {active && p.frame && (
+                  <div>
+                    {ko ? "에피소드 경과 시간" : "Episode elapsed"} ·{" "}
+                    {p.frame.tick / ticksPerSecond} /{" "}
+                    {p.frame.limit / ticksPerSecond}
+                    {ko ? "초" : "s"}
+                  </div>
                 )}
                 {stale && active && p.frame && (
                   <p className={warning}>
@@ -257,8 +292,8 @@ export const TrainingPanel = memo(function TrainingPanel({
             if (
               window.confirm(
                 ko
-                  ? `연속 주문 평가 ${robots}대, 최대 ${attempts}회로 MBRL R5.3 학습을 시작할까요?`
-                  : `Start MBRL R5.3 with ${robots} evaluation robots and up to ${attempts} attempts?`,
+                  ? `연속 주문 평가 ${robots}대, 최대 학습 반복 ${attempts}회로 MBRL R5.3 학습을 시작할까요?`
+                  : `Start MBRL R5.3 with ${robots} evaluation robots and up to ${attempts} iterations?`,
               )
             )
               void submit({
@@ -293,7 +328,6 @@ export const TrainingPanel = memo(function TrainingPanel({
         </form>
       </section>
       <TrainingResults key={run?.runId} rows={p?.results} ko={ko} />
-      <OfflineBaselines ko={ko} />
     </MapViewport>
   );
 });

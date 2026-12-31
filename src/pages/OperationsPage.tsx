@@ -2,7 +2,6 @@ import { MapSelection } from "../components/map/MapActions.tsx";
 import type { ReactNode } from "react";
 import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
-import { BentoStatusRail } from "../components/common/BentoStatusRail.tsx";
 import { LiveViewport } from "../components/map/LiveViewport.tsx";
 import {
   LoadingSkeleton,
@@ -12,12 +11,10 @@ import {
 import { OrderActionDialog } from "../components/orders/OrderActionDialog.tsx";
 import { IncidentCenter } from "../components/incidents/IncidentCenter.tsx";
 export function OperationsPage({
-  copyMap,
   openMaps,
   mapActions,
 }: {
   openMaps: () => void;
-  copyMap: ReactNode;
   mapActions: ReactNode;
 }) {
   const { language } = useAppConfig();
@@ -59,15 +56,6 @@ export function OperationsPage({
         <LiveViewport
           key={snapshot.map.mapId + "/" + snapshot.map.revision}
           header={mapActions}
-          sidebar={
-            <section className="ops-controls">
-              <h3 className="text-sm font-semibold">
-                {ko ? "맵 · 플릿 설정" : "Map · Fleet settings"}
-              </h3>
-              <BentoStatusRail />
-              <div className="ops-actions">{copyMap}</div>
-            </section>
-          }
         />
       </MapSelection.Provider>
       <OrderActionDialog />

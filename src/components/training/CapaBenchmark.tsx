@@ -1,12 +1,17 @@
+import { motionKey, validMotion, experimentError } from "./experimentMotion.ts";
 import { compatiblePhysics } from "./experimentRun.ts";
 import { useEffect, useState } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
 import {
   baselineIds,
+  fleetKey,
+  inRange,
+  limits,
   methods,
   num,
   experimentStatus,
   ticksPerSecond,
+  fleetLabel,
   type Run,
   type Settings,
 } from "./experimentRun.ts";
@@ -126,10 +131,12 @@ export function CapaTable({ ko, run }: { ko: boolean; run: Run }) {
       <strong>
         CAPA · {run.config.robots} AMR · {run.config.ticks / ticksPerSecond}s ·
         Seed {run.config.seed} · {experimentStatus(run.status, ko)}
+        {run.config.fleet &&
+          " · " + fleetLabel(run.config.fleet, ko, run.config.motion)}
         {run.reference &&
           " · MBRL G" + run.reference.generation + " · " + run.reference.runId}
       </strong>
-      {run.error && <p role="alert">{run.error}</p>}
+      {run.error && <p role="alert">{experimentError(run.error, ko)}</p>}
       <Summary
         ko={ko}
         samples={run.config.capaSamples!}
@@ -137,6 +144,77 @@ export function CapaTable({ ko, run }: { ko: boolean; run: Run }) {
       />
     </section>
   );
+}
+
+export function useCapaMeasurements(
+  map: Saved,
+  settings: Settings,
+  samples: number,
+  revision: number,
+  view?: Run,
+  policy = "",
+) {
+  const [snapshot, setSnapshot] = useState<{
+    key: string;
+    data?: Snapshot;
+    error?: string;
+  }>();
+  const { robots, seconds, seed } = settings;
+  const ticks = seconds * ticksPerSecond;
+  const motion = motionKey(settings.motion);
+  const valid = validMotion(settings.motion);
+  const [policyRun, generation] = policy.split("/");
+  const query = new URLSearchParams({
+    ...(policyRun && generation ? { policyRun, generation } : {}),
+    ...(motion ? { motion } : {}),
+    mapId: map.mapId,
+    revision: String(map.revision),
+    robots: String(robots),
+    ticks: String(ticks),
+    seed: String(seed),
+    samples: String(samples),
+    ...(settings.fleet ? { fleet: fleetKey(settings.fleet)! } : {}),
+  }).toString();
+  const key = query + "#" + revision;
+  useEffect(() => {
+    if (
+      !valid ||
+      !inRange(robots, limits.robots) ||
+      !inRange(seconds, limits.seconds) ||
+      !inRange(seed, limits.seed)
+    )
+      return;
+    const c = new AbortController();
+    const timer = setTimeout(() => {
+      api
+        .experiment<Snapshot>("capa?" + query, undefined, c.signal)
+        .then((data) => {
+          if (!Array.isArray(data.results)) throw Error("Invalid CAPA results");
+          if (!c.signal.aborted) setSnapshot({ key, data });
+        })
+        .catch((e) => {
+          if (!c.signal.aborted) setSnapshot({ key, error: String(e) });
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      c.abort();
+    };
+  }, [key, query, robots, seconds, seed, valid]);
+  const current = snapshot?.key === key ? snapshot : undefined;
+  const saved = current?.data?.results ?? [];
+  const missing = baselineIds.filter((m) => !saved.some((r) => r.method === m));
+  const result =
+    view &&
+    motionKey(view.config.motion) === motion &&
+    fleetKey(view.config.fleet) === fleetKey(settings.fleet) &&
+    view.config.capaSamples === samples &&
+    view.config.robots === robots &&
+    view.config.ticks === ticks &&
+    view.config.seed === seed
+      ? view
+      : undefined;
+  return { current, saved, missing, result };
 }
 
 export function CapaBenchmark({
@@ -173,54 +251,18 @@ export function CapaBenchmark({
   launch: (ids: string[], policy: string, force: boolean) => void;
 }) {
   const t = (k: string, e: string) => (ko ? k : e);
-  const [snapshot, setSnapshot] = useState<{
-    key: string;
-    data?: Snapshot;
-    error?: string;
-  }>();
-  const { robots, seconds, seed } = settings;
-  const ticks = seconds * ticksPerSecond;
-  const query = new URLSearchParams({
-    mapId: map.mapId,
-    revision: String(map.revision),
-    robots: String(robots),
-    ticks: String(ticks),
-    seed: String(seed),
-    samples: String(samples),
-  }).toString();
-  const key = query + "#" + revision;
-  useEffect(() => {
-    const c = new AbortController();
-    const timer = setTimeout(() => {
-      api
-        .experiment<Snapshot>("capa?" + query, undefined, c.signal)
-        .then((data) => {
-          if (!Array.isArray(data.results)) throw Error("Invalid CAPA results");
-          if (!c.signal.aborted) setSnapshot({ key, data });
-        })
-        .catch((e) => {
-          if (!c.signal.aborted) setSnapshot({ key, error: String(e) });
-        });
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      c.abort();
-    };
-  }, [key, query]);
-  const current = snapshot?.key === key ? snapshot : undefined;
-  const saved = current?.data?.results ?? [];
-  const missing = baselineIds.filter((m) => !saved.some((r) => r.method === m));
+  const { current, saved, missing, result } = useCapaMeasurements(
+    map,
+    settings,
+    samples,
+    revision,
+    view,
+  );
   const locked = disabled || !current?.data?.engine;
   const rows = baselineIds.map(
     (method) =>
       saved.find((r) => r.method === method) ?? { method, status: "" },
   );
-  const same =
-    view &&
-    view.config.capaSamples === samples &&
-    view.config.robots === robots &&
-    view.config.ticks === ticks &&
-    view.config.seed === seed;
   return (
     <section className="space-y-3">
       <div className="mx-row">
@@ -264,8 +306,8 @@ export function CapaBenchmark({
       </div>
       <p>
         {t(
-          "동일한 연속 주문으로 시간당 완료 건수를 측정합니다. 선택 측정은 저장된 기준값을 재사용하며 MBRL은 매번 평가합니다.",
-          "Jobs per hour on identical orders. Selected runs reuse saved baselines and evaluate MBRL afresh.",
+          "동일한 연속 주문으로 시간당 완료 건수를 측정합니다. 저장된 기준값은 재사용하며, MBRL은 선택한 경우에만 평가합니다.",
+          "Jobs per hour on identical orders. Selected runs reuse saved baselines and evaluate MBRL only if selected.",
         )}
       </p>
       <div className="mx-row">
@@ -337,10 +379,10 @@ export function CapaBenchmark({
           />
         </>
       )}
-      {same && (
+      {result && (
         <>
           <h3>{t("선택한 실행 결과", "Selected run")}</h3>
-          <CapaTable ko={ko} run={view} />
+          <CapaTable ko={ko} run={result} />
         </>
       )}
     </section>

@@ -76,14 +76,6 @@ export const translations = {
     orderCancelled: "취소됨 (Cancelled)",
     orderRejected: "거절됨 (Rejected)",
 
-    // Bento Status Rail
-    bentoFleetTotal: "전체 로봇",
-    bentoExecuting: "실행 중",
-    bentoHeldOrIdle: "대기 / 보류",
-    bentoDisconnected: "연결 끊김",
-    bentoFreshness: "스냅샷 상태",
-    bentoSnapshotAt: "마지막 스냅샷",
-
     // Incidents / Alerts Strip
     incidentSafetyActive: "안전 정지 경보가 활성화되었습니다",
     incidentDisconnectedAlert: "대수의 로봇이 오프라인 상태입니다",
@@ -466,14 +458,6 @@ export const translations = {
     orderCompleted: "Completed",
     orderCancelled: "Cancelled",
     orderRejected: "Rejected",
-
-    // Bento Status Rail
-    bentoFleetTotal: "Fleet Robots",
-    bentoExecuting: "Executing",
-    bentoHeldOrIdle: "Idle / Held",
-    bentoDisconnected: "Disconnected",
-    bentoFreshness: "Snapshot State",
-    bentoSnapshotAt: "Last Snapshot",
 
     // Incidents / Alerts Strip
     incidentSafetyActive: "safety stop alerts active across fleet",

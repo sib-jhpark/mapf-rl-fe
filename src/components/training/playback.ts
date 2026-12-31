@@ -172,6 +172,7 @@ export function poseAt(c: Trajectory, milliseconds: number): TrainingFrame {
       const [u, v, yaw] = next[i];
       const yawRadians = angleBetween(angle, yaw, alpha);
       return {
+        ...(c.robotModels && { robotModel: c.robotModels[i] }),
         x: mix(x, u, alpha),
         y: mix(y, v, alpha),
         yawRadians,

@@ -521,11 +521,6 @@ html:has(.amr-hud) {
   font-weight: 500;
   color: var(--muted);
 }
-.oh-details {
-  margin-left: auto;
-  background: var(--soft);
-  font-size: 11px;
-}
 .oh-gpu,
 .oh-meter {
   font-size: 12px;
@@ -590,7 +585,6 @@ html:has(.amr-hud) {
   .amr-hud button {
     padding-inline: 7px;
   }
-  .oh-details span,
   .oh-gpu {
     display: none;
   }

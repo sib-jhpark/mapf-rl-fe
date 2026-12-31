@@ -63,7 +63,7 @@ export const TrainingResults = memo(
         {comparisons.length === 0 ? (
           <p className="bg-[var(--soft)] rounded-xl p-3">
             {ko
-              ? "첫 평가 후 시간당 처리량(CAPA)과 시도별 결과가 표시됩니다."
+              ? "첫 평가 후 시간당 처리량(CAPA)과 반복별 결과가 표시됩니다."
               : "Throughput (CAPA) and decisions appear after evaluation."}
           </p>
         ) : (

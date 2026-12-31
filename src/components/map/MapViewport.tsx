@@ -45,7 +45,7 @@ import { PlanNodeInspector } from "../training/PlanNodeInspector.tsx";
 import type { PlanNode } from "./planNode.ts";
 import { sceneFactory, trainingViewport } from "./mapViewport.ts";
 import { distributionPreview } from "../training/centerDemo.ts";
-import { centerCount, centerZones } from "../training/centerLayout.ts";
+import { centerZones } from "../training/centerLayout.ts";
 import {
   LivePlayback,
   livePacket,
@@ -54,9 +54,10 @@ import {
   type LiveView,
 } from "../training/livePlayback.ts";
 
-import { ObserverHud } from "../training/ObserverHud.tsx";
+import { ObserverHud, type ExperimentPanel } from "../training/ObserverHud.tsx";
 
-type Source = "fulfillment" | "preview" | "live" | "replay";
+export type DemoSource = "fulfillment" | "preview";
+type Source = DemoSource | "live" | "replay";
 type InspectionView = "graph" | "list";
 export type View = "2D" | "control" | "3D" | InspectionView;
 import type { MapSnapshot, FleetMetrics } from "./mapSnapshot.ts";
@@ -79,7 +80,7 @@ type Props = {
     status: string;
     views: ReturnType<typeof experimentViews>;
     clip?: Trajectory;
-    maximum?: number;
+    maximum?: import("../training/experimentRun.ts").ExperimentLimits;
     phaseKey?: string;
   };
   progress?: TrainingProgress | null;
@@ -87,12 +88,14 @@ type Props = {
   mapActions: ReactNode;
   training: ReactNode;
   children: ReactNode;
+  experimentPanel?: ExperimentPanel;
   context?: string;
   active: boolean;
   live: boolean;
   empty: string;
   runId?: string;
-  replayGeneration: number | null;
+  demoSource?: DemoSource;
+  replayGeneration?: number;
 };
 async function preview(signal: AbortSignal) {
   const response = await fetch("/models/preview-24.json", { signal });
@@ -109,19 +112,25 @@ export function MapViewport({
   live,
   empty,
   runId,
+  demoSource = "fulfillment",
   replayGeneration,
   mapActions,
   training,
   children,
+  experimentPanel,
   context,
 }: Props) {
   const { language, theme } = useAppConfig();
   const ko = language === "ko";
   const [source, setSource] = useState<Source>(
-    experiment?.clip ? "replay" : experiment || active ? "live" : "fulfillment",
+    experiment?.clip || replayGeneration != null
+      ? "replay"
+      : experiment || active
+        ? "live"
+        : demoSource,
   );
   const [loadedRun, setLoadedRun] = useState(runId);
-  const [generation, setGeneration] = useState(0);
+  const generation = replayGeneration ?? 0;
   const [clip, setClip] = useState<Trajectory>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -234,7 +243,7 @@ export function MapViewport({
     setNode(n);
   }
 
-  function load(source: Source, generation = 0) {
+  function load(source: Source) {
     setFps(0);
     setSource(source);
     setViewNotice(undefined);
@@ -242,7 +251,6 @@ export function MapViewport({
       setSpatial(false);
       setControl(true);
     }
-    setGeneration(generation);
     setPaused(false);
     setFrozen(null);
     setHudView(undefined);
@@ -259,11 +267,21 @@ export function MapViewport({
   // Run identity scopes the recording and live cursor, not the graphics
   // device. Keep the canvas, quality, frame limit and HUD across runs.
   useLayoutEffect(() => {
-    if (loadedRun === runId) return;
+    if (replayGeneration != null) return;
+    if (!experiment) {
+      const next = active ? "live" : demoSource;
+      if (next !== source || (active && loadedRun !== runId)) load(next);
+    } else if (loadedRun !== runId) load("live");
     setLoadedRun(runId);
-    if (active || (source !== "preview" && source !== "fulfillment"))
-      load(active || experiment ? "live" : "fulfillment");
-  }, [loadedRun, runId, active, source, experiment]);
+  }, [
+    loadedRun,
+    runId,
+    active,
+    source,
+    experiment,
+    demoSource,
+    replayGeneration,
+  ]);
   const replayRun = source === "replay" ? loadedRun : undefined;
   useEffect(() => {
     if (source === "live") return;
@@ -641,9 +659,6 @@ export function MapViewport({
     return () => window.clearTimeout(timeout);
   }, [viewNotice]);
   const stopped = playing ? paused : !!frozen;
-  const headings = ko
-    ? ["FC-100 시연", `시연 · ${centerCount}대`, "실시간", "DEV 재생"]
-    : ["FC-100 demo", `Demo · ${centerCount}`, "Live", "DEV replay"];
   const demo = source === "preview" || source === "fulfillment";
   const sourceName = demo
     ? ko
@@ -652,7 +667,7 @@ export function MapViewport({
     : playing
       ? experiment
         ? experiment.name + " · " + experiment.status
-        : "DEV · G" + generation
+        : (ko ? "정책 재생 · G" : "Policy replay · G") + generation
       : frozen
         ? ko
           ? "고정 화면"
@@ -679,11 +694,16 @@ export function MapViewport({
   const readings = useMemo(
     () =>
       operations?.readings ??
-      current?.robots.map((_, slot) => ({
+      current?.robots.map(({ robotModel }, slot) => ({
         ...(clip
           ? replayReading(clip, current.tick, slot)
           : samples?.points[slot]),
-        maximum: experiment?.maximum,
+        maximum:
+          typeof experiment?.maximum === "number"
+            ? experiment.maximum
+            : robotModel
+              ? experiment?.maximum?.[robotModel]
+              : undefined,
       })),
     [operations?.readings, current, clip, samples, experiment?.maximum],
   );
@@ -698,7 +718,7 @@ export function MapViewport({
           <button
             type="button"
             className="oh-retry"
-            onClick={() => load(source, generation)}
+            onClick={() => load(source)}
           >
             {ko ? "재시도" : "Retry"}
           </button>
@@ -758,7 +778,9 @@ export function MapViewport({
             : "Distribution Center"
           : source === "fulfillment"
             ? "FC-100"
-            : undefined)
+            : replayGeneration != null
+              ? (ko ? "정책 재생 · G" : "Policy replay · G") + generation
+              : undefined)
       }
       frame={current}
       clip={clip}
@@ -934,58 +956,11 @@ export function MapViewport({
       mapActions={mapActions}
       training={training}
       trainingSettings={children}
+      experimentPanel={experimentPanel}
       quality={quality}
       setQuality={setQuality}
       sources={
-        experiment ? (
-          <strong className="mx-name">{experiment.status}</strong>
-        ) : (
-          <div className="oh-sources">
-            {(["fulfillment", "preview", "live", "replay"] as const).map(
-              (s, i) => (
-                <button
-                  type="button"
-                  key={s}
-                  title={
-                    s === "fulfillment"
-                      ? ko
-                        ? "풀필먼트센터 100대 · R10·R11 작업자 4명 · 시연 전용"
-                        : "Fulfillment center · 100 robots · 4 operators · Demo only"
-                      : undefined
-                  }
-                  disabled={s === "replay" && replayGeneration == null}
-                  aria-pressed={source === s}
-                  onClick={() => {
-                    if (s !== source)
-                      load(s, s === "replay" ? replayGeneration! : 0);
-                  }}
-                >
-                  {headings[i]}
-                </button>
-              ),
-            )}
-            {source === "replay" && (
-              <select
-                className="oh-generation"
-                aria-label={ko ? "재생 세대" : "Replay generation"}
-                value={generation}
-                onChange={(e) => load(source, Number(e.target.value))}
-              >
-                {Array.from({ length: (replayGeneration ?? 0) + 1 }, (_, i) => (
-                  <option value={i} key={i}>
-                    {i === 0
-                      ? ko
-                        ? "초기 정책"
-                        : "Initial policy"
-                      : ko
-                        ? i + "세대 후보"
-                        : "Candidate " + i}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        )
+        experiment && <strong className="mx-name">{experiment.status}</strong>
       }
     />
   );

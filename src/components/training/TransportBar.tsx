@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { SlidersHorizontal, Pause, Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import type {
   TrainingFrame,
   Trajectory,
@@ -87,8 +87,6 @@ type Props = Transport & {
   ko: boolean;
   frame?: TrainingFrame | null;
   clip?: Trajectory;
-  trainingOpen?: boolean;
-  openTraining: () => void;
   deliveries?: number[];
   backend: string;
 };
@@ -97,8 +95,6 @@ export function TransportBar({
   ko,
   frame,
   clip,
-  trainingOpen,
-  openTraining,
   deliveries,
   stopped,
   pause,
@@ -116,9 +112,6 @@ export function TransportBar({
     : ko
       ? "화면 일시정지"
       : "Pause view";
-  const details = ko
-    ? "학습 설정과 평가 결과"
-    : "Training settings and results";
   return (
     <div className="oh-bar">
       <button
@@ -188,18 +181,6 @@ export function TransportBar({
         {backend}
         {clip && !stopped && fps > 0 && " · " + fps + " fps"}
       </span>
-      {trainingOpen !== undefined && (
-        <button
-          className="oh-details"
-          aria-label={details}
-          title={details}
-          aria-expanded={trainingOpen}
-          onClick={openTraining}
-        >
-          <SlidersHorizontal size={15} />
-          <span>{ko ? "학습 설정" : "Training"}</span>
-        </button>
-      )}
     </div>
   );
 }

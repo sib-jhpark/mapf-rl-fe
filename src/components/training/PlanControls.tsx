@@ -41,7 +41,7 @@ export type PlanControls = {
 };
 export function PlanToolbar({
   inspecting,
-  operating,
+  hasExperiment,
   modes,
   plan,
   ko,
@@ -53,7 +53,7 @@ export function PlanToolbar({
   toggle,
 }: {
   inspecting: boolean;
-  operating?: boolean;
+  hasExperiment: boolean;
   modes?: ReactNode;
   plan: PlanControls;
   ko: boolean;
@@ -65,13 +65,13 @@ export function PlanToolbar({
   toggle: () => void;
 }) {
   const { t } = useAppConfig();
-  const sidebar = operating
+  const sidebar = hasExperiment
     ? ko
-      ? "로봇·작업 패널"
-      : "Fleet and orders panel"
+      ? "로봇·작업·실험 패널"
+      : "Fleet, tasks and experiment panel"
     : ko
-      ? "로봇·작업·학습 패널"
-      : "Fleet, tasks and training panel";
+      ? "로봇·작업 패널"
+      : "Fleet and orders panel";
   const focus = ko ? "선택 로봇 추적" : "Follow robot";
   const Panel = open ? PanelRightClose : PanelRightOpen;
   const panelButton = (
@@ -294,7 +294,7 @@ export function ControlMetrics({
     </div>
   );
 }
-export type RailTab = "fleet" | "tasks" | "training";
+export type RailTab = "fleet" | "tasks" | "experiment";
 
 export type OperationalRail = {
   fleet: ReactNode;
@@ -360,15 +360,26 @@ export function ControlRail({
   );
   const resize = (n: number) =>
     setWidth(Math.min(maxWidth, Math.max(280, Math.round(n))));
-  const fleet = ko ? "로봇 함대" : "Robot Fleet";
-  const taskTitle =
-    operationalSidebar || frame?.kind === "preview"
+  const fleet =
+    operationalSidebar || trainingSettings != null
       ? ko
-        ? "작업 현황"
-        : "Tasks"
+        ? "로봇"
+        : "Robots"
       : ko
-        ? "목표 목록"
-        : "Goals";
+        ? "로봇 함대"
+        : "Robot Fleet";
+  const taskTitle =
+    operationalSidebar || trainingSettings != null
+      ? ko
+        ? "작업"
+        : "Tasks"
+      : frame?.kind === "preview"
+        ? ko
+          ? "작업 현황"
+          : "Tasks"
+        : ko
+          ? "목표 목록"
+          : "Goals";
   return (
     <aside
       ref={rail}
@@ -426,37 +437,24 @@ export function ControlRail({
         </button>
         {trainingSettings != null && (
           <button
-            aria-pressed={tab === "training"}
-            onClick={() => onTab("training")}
+            aria-pressed={tab === "experiment"}
+            onClick={() => onTab("experiment")}
           >
             <SlidersHorizontal size={15} />
-            {operationalSidebar
-              ? ko
-                ? "관제 설정"
-                : "Operations"
-              : ko
-                ? "학습 설정"
-                : "Training"}
+            {ko ? "실험" : "Experiment"}
           </button>
         )}
         <button onClick={close} aria-label={ko ? "닫기" : "Close"}>
           <X size={15} />
         </button>
       </div>
-      {tab === "training" ? (
+      {tab === "experiment" ? (
         <div
+          key={tab}
           className="rail-training"
           tabIndex={0}
           role="region"
-          aria-label={
-            operationalSidebar
-              ? ko
-                ? "관제 설정"
-                : "Operations"
-              : ko
-                ? "학습 설정"
-                : "Training"
-          }
+          aria-label={ko ? "실험" : "Experiment"}
         >
           {trainingSettings}
         </div>

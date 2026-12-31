@@ -1,6 +1,6 @@
 import { limits, type Settings } from "./experimentRun.ts";
-import type { ReactNode } from "react";
-import { Activity, Play, Square } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { Info, Activity, Play, Square } from "lucide-react";
 
 export function TrainingHeading({
   id,
@@ -58,13 +58,49 @@ export function TrainingMeter({
   );
 }
 
-export function TrainingHint({ ko }: { ko: boolean }) {
+export function TrainingHint({ ko, mixed }: { ko: boolean; mixed?: boolean }) {
   return (
     <p className={`leading-relaxed ${muted}`}>
-      {ko
-        ? "소형 평가와 경험 수집 대수는 장면별로 다릅니다. 패널을 닫아도 학습은 계속됩니다."
-        : "Training and small evaluations vary in fleet size. Closing the panel leaves the run active."}
+      {mixed
+        ? ko
+          ? "소규모 학습·평가는 선택한 로봇 중 일부를 사용하고, 연속 주문 평가는 전체 구성을 사용합니다."
+          : "Small training and evaluation scenes sample this fleet. Continuous orders use the entire fleet."
+        : ko
+          ? "소형 평가와 경험 수집 대수는 장면별로 다릅니다. 패널을 닫아도 학습은 계속됩니다."
+          : "Training and small evaluations vary in fleet size. Closing the panel leaves the run active."}
     </p>
+  );
+}
+
+export function FieldHelp({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <span
+      className="training-info"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          e.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        aria-label={label + " ⓘ"}
+        onBlur={() => setOpen(false)}
+        aria-describedby={open ? id : undefined}
+        aria-controls={id}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Info size={14} aria-hidden="true" />
+      </button>
+      <span id={id} hidden={!open}>
+        {text}
+      </span>
+    </span>
   );
 }
 
@@ -76,6 +112,7 @@ export function NumberField({
   disabled,
   change,
   compact = false,
+  help,
 }: {
   field: keyof typeof limits;
   label: string;
@@ -83,24 +120,39 @@ export function NumberField({
   disabled: boolean;
   change: (n: number) => void;
   compact?: boolean;
+  help?: string;
 }) {
+  const id = useId();
+  const input = (
+    <input
+      id={id}
+      type="number"
+      required
+      {...limits[field]}
+      disabled={disabled}
+      value={Number.isNaN(value) ? "" : value}
+      onChange={(e) => change(e.target.valueAsNumber)}
+      className={
+        compact
+          ? undefined
+          : "training-input mt-1.5 w-full rounded-xl border border-black/10 dark:border-white/15 bg-transparent px-3 py-2.5 text-sm font-semibold disabled:opacity-60"
+      }
+    />
+  );
+  if (!help)
+    return (
+      <label className="min-w-0">
+        {label} {input}
+      </label>
+    );
   return (
-    <label className="min-w-0">
-      {label}{" "}
-      <input
-        type="number"
-        required
-        {...limits[field]}
-        disabled={disabled}
-        value={Number.isNaN(value) ? "" : value}
-        onChange={(e) => change(e.target.valueAsNumber)}
-        className={
-          compact
-            ? undefined
-            : "training-input mt-1.5 w-full rounded-xl border border-black/10 dark:border-white/15 bg-transparent px-3 py-2.5 text-sm font-semibold disabled:opacity-60"
-        }
-      />
-    </label>
+    <div className="min-w-0">
+      <div className="training-caption">
+        <label htmlFor={id}>{label}</label>
+        <FieldHelp label={label} text={help} />
+      </div>
+      {input}
+    </div>
   );
 }
 
@@ -112,23 +164,30 @@ export function TrainingFields({
   children,
 }: {
   ko: boolean;
-  values: TrainingValues;
+  values: TrainingValues & Pick<Settings, "fleet">;
   disabled: boolean;
   change: (patch: Partial<TrainingValues>) => void;
   children?: ReactNode;
 }) {
   return (
-    <div className="map-fields grid grid-cols-2 gap-3">
-      <NumberField
-        field="robots"
-        label={ko ? "연속 주문 평가 대수" : "Evaluation robots"}
-        value={values.robots}
-        disabled={disabled}
-        change={(robots) => change({ robots })}
-      />
+    <div className="map-fields grid grid-cols-2 gap-2">
+      {!values.fleet && (
+        <NumberField
+          field="robots"
+          label={ko ? "연속 주문 평가 대수" : "Evaluation robots"}
+          value={values.robots}
+          disabled={disabled}
+          change={(robots) => change({ robots })}
+        />
+      )}
       <NumberField
         field="maxGenerations"
-        label={ko ? "최대 학습 시도" : "Max attempts"}
+        label={ko ? "최대 학습 반복" : "Max iterations"}
+        help={
+          ko
+            ? "경험 수집, 모델 학습, 정책 평가를 반복하는 최대 횟수입니다. 초기 기준 평가 G0는 제외하며 학습이 일찍 끝날 수 있습니다."
+            : "Maximum rounds of experience collection, model fitting and evaluation. G0 is excluded. Training can stop early."
+        }
         value={values.maxGenerations}
         disabled={disabled}
         change={(maxGenerations) => change({ maxGenerations })}
