@@ -1,4 +1,4 @@
-import { previewGeometry } from "./previewLanes.ts";
+import { previewGeometry, previewShelf } from "./previewLanes.ts";
 
 // All coordinates are cell centres in metres, with north at the top.
 export type Cell = [x: number, y: number];
@@ -115,6 +115,11 @@ export function centerFloor(free: Cell[]): Cell[] {
     !previewGeometry(26, 14, (x, y) => !core.has(x + y * 26))
   )
     throw new Error("Unexpected source warehouse layout");
+  return centerCells;
+}
+
+export const centerCells = buildCenterFloor();
+function buildCenterFloor() {
   const floor: Cell[] = [];
   for (let x = 0; x < centerWidth; x++) {
     for (let y = 0; y < centerDepth; y++) {
@@ -126,7 +131,7 @@ export function centerFloor(free: Cell[]): Cell[] {
         v >= 0 &&
         v < 14 &&
         y === recordedY(v) &&
-        !core.has(u + 26 * v)
+        previewShelf(u, v)
       )
         continue;
       if (!equipmentAt(x, y)) floor.push([x, y]);

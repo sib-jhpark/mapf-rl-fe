@@ -1,10 +1,11 @@
 import { Info } from "lucide-react";
 import type { experimentViews } from "./experimentMap.ts";
 import { fulfillmentPreview } from "./fulfillmentDemo.ts";
-import { isFulfillment, starts } from "../../domain/map/fulfillment.ts";
+import { facilityLayout } from "./facilityLayout.ts";
+import { starts } from "../../domain/map/fulfillment.ts";
 import { drawPlanSample } from "./centerPaint.ts";
 import { MapGuide } from "../map/MapGuide.tsx";
-import type { MapNodeType } from "../../domain/map/types.ts";
+import type { FacilitySymbol } from "../map/drawMapNode.ts";
 import {
   useCallback,
   useEffect,
@@ -34,7 +35,7 @@ import { openPlan } from "./trainingPlan.ts";
 import { PlanNodeInspector } from "./PlanNodeInspector.tsx";
 import type { PlanNode } from "./planNode.ts";
 import { trainingViewport } from "./trainingViewport.ts";
-import { distributionPreview, isCenterFrame } from "./centerDemo.ts";
+import { distributionPreview } from "./centerDemo.ts";
 import { centerCount, centerZones } from "./centerLayout.ts";
 import {
   LivePlayback,
@@ -117,7 +118,7 @@ export function TrainingMap({
   const presented = useRef<LiveView>();
   const playback = useMemo(() => new LivePlayback(), []);
   const counts = useRef({ drawn: 0, received: 0 });
-  const [hovered, setHovered] = useState<MapNodeType>();
+  const [hovered, setHovered] = useState<FacilitySymbol>();
   const [node, setNode] = useState<PlanNode>();
   const [selected, setSelected] = useState(0);
   const [follow, setFollow] = useState(false);
@@ -146,6 +147,7 @@ export function TrainingMap({
       ? hudView
       : undefined);
   const current = playing ? sample : (shown?.frame ?? packet?.frame);
+  const facilities = current && facilityLayout(current.free);
   const slot = current?.robots[selected] ? selected : 0;
 
   function load(source: Source, generation = 0) {
@@ -719,11 +721,13 @@ export function TrainingMap({
               aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
             />
             {current &&
-              (isCenterFrame(current) || isFulfillment(current)) &&
+              facilities &&
+              (control || facilities.profile === "center") &&
               !spatial &&
               backend === "2D" &&
               !clean && (
                 <MapGuide
+                  facilities={control ? facilities.legend : undefined}
                   drawSample={control ? undefined : drawPlanSample}
                   hovered={node || follow ? undefined : hovered}
                 />

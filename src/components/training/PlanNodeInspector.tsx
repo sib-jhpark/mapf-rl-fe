@@ -1,3 +1,4 @@
+import { facilityLayout } from "./facilityLayout.ts";
 import { starts } from "../../domain/map/fulfillment.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { robotSymbols } from "./robotSymbols.ts";
@@ -67,8 +68,14 @@ export function PlanNodeInspector({
       ? text("입고 · IN", "Infeed · IN")
       : text("출고 · OUT", "Outfeed · OUT");
   } else if (type === "rack") {
-    name = text("보관 랙", "Storage rack");
-    if (node.level) detail = text("고층 랙", "High bay") + " · L" + node.level;
+    name =
+      node.rack === "mobileRack"
+        ? text("이동랙", "Mobile rack")
+        : node.rack === "highBay"
+          ? text("고층랙", "High bay")
+          : text("보관랙", "Storage rack");
+    detail = text("통행 불가", "Blocked");
+    if (node.level) detail += " · L" + node.level;
   } else if (chargerIndex !== undefined && isCenterFrame(frame)) {
     const { model, id } = chargers[chargerIndex];
     const slot = frame.dockSlots[chargerIndex];
@@ -85,7 +92,7 @@ export function PlanNodeInspector({
           text(" 충전 중", " charging")
         : text("비어 있음", "Available"));
   }
-  if (isFulfillmentFrame(frame)) {
+  if (facilityLayout(frame.free)?.profile === "fulfillment") {
     if (type === "dock") {
       name = node.incoming
         ? text("입고장", "Receiving dock")
@@ -116,7 +123,9 @@ export function PlanNodeInspector({
             ? robotSymbols[node.model][ko ? "ko" : "en"]
             : "") +
         " · " +
-        text("통과 금지", "Endpoint only");
+        (isFulfillmentFrame(frame)
+          ? text("통과 금지", "Endpoint only")
+          : detail);
     } else if (type === "workstation") {
       name = text("바코드 스캔 · 상차", "Scan and load");
       detail = text(
@@ -124,20 +133,17 @@ export function PlanNodeInspector({
         "2 bays per operator · Restricted",
       );
     } else if (type === "charger" && node.model && node.model !== "PM") {
-      const slot = frame.services.findIndex((s) => s?.name === node.zone);
       name =
         robotSymbols[node.model][ko ? "ko" : "en"] +
         text(" 충전기", " charger");
-      detail =
-        slot >= 0
-          ? starts[slot].id + text(" 충전 중", " charging")
-          : text("비어 있음", "Available");
-    } else if (type === "rack")
-      name =
-        node.model === "P"
-          ? text("고층 랙", "High bay")
-          : text("이동식 랙", "Mobile rack");
-    else if (type === "buffer")
+      if (isFulfillmentFrame(frame)) {
+        const slot = frame.services.findIndex((s) => s?.name === node.zone);
+        detail =
+          slot >= 0
+            ? starts[slot].id + text(" 충전 중", " charging")
+            : text("비어 있음", "Available");
+      }
+    } else if (type === "buffer")
       name = node.zone
         ? text("대기 구역", "Staging area")
         : text("빈 운반구 보관", "Empty carriers");

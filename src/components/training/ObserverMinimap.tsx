@@ -1,12 +1,8 @@
+import { facilityLayout } from "./facilityLayout.ts";
 import {
-  isFulfillment,
-  fulfillmentCells,
-  belts,
-  desks,
   chargers as fcChargers,
   starts,
   blocks,
-  operatorY,
 } from "../../domain/map/fulfillment.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { memo, useMemo } from "react";
@@ -14,7 +10,7 @@ import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import { yawToScreenRotationDegrees } from "../../utils/coordinates/coordinates.ts";
 import { labYaw, planPoint, trainingBounds } from "./geometry.ts";
 import { isCenterFrame } from "./centerDemo.ts";
-import { chargers, centerZones, lines, outside } from "./centerLayout.ts";
+import { chargers } from "./centerLayout.ts";
 
 type Props = {
   frame: TrainingFrame;
@@ -32,10 +28,13 @@ export const ObserverMinimap = memo(function ObserverMinimap({
 }: Props) {
   const { free, robots } = frame;
   const center = isCenterFrame(frame) ? frame : undefined;
-  const fc = isFulfillment(frame);
+  const layout = facilityLayout(free);
+  const profile = layout?.profile;
+  const fc = profile === "fulfillment";
+  const demo = isFulfillmentFrame(frame);
   const { map, cells } = useMemo(() => {
     const map = trainingBounds(free);
-    if (free === fulfillmentCells) {
+    if (fc) {
       // Draw a few equipment rectangles instead of thousands of floor paths.
       const cells = blocks
         .map(
@@ -52,7 +51,7 @@ export const ObserverMinimap = memo(function ObserverMinimap({
       })
       .join("");
     return { map, cells };
-  }, [free]);
+  }, [free, fc]);
 
   const { widthCells: w, heightCells: h } = map;
   const scale = fc ? 1.85 : Math.min(1.2, Math.max(0.36, w / 26, h / 14));
@@ -72,9 +71,9 @@ export const ObserverMinimap = memo(function ObserverMinimap({
       ? red
       : selected
         ? "var(--gold)"
-        : unit?.model === "roller" || (fc && starts[i].type === "G")
+        : unit?.model === "roller" || (demo && starts[i].type === "G")
           ? "var(--outfeed)"
-          : unit || fc
+          : unit || demo
             ? "var(--infeed)"
             : "var(--paper)";
     return (
@@ -183,18 +182,18 @@ export const ObserverMinimap = memo(function ObserverMinimap({
         stroke={fc ? "var(--rack)" : "var(--soft)"}
         strokeWidth=".06"
       />
+      {layout?.conveyors.map(({ x, y, w: width, h: height, receiving }, i) => (
+        <rect
+          key={i}
+          x={x}
+          y={h - y - height}
+          width={width}
+          height={height}
+          fill={receiving ? "var(--infeed)" : "var(--outfeed)"}
+        />
+      ))}
       {fc && (
         <>
-          {belts.map(({ x, y, w: width, h: height, receiving }, i) => (
-            <rect
-              key={i}
-              x={x}
-              y={h - y - height}
-              width={width}
-              height={height}
-              fill={receiving ? "var(--infeed)" : "var(--outfeed)"}
-            />
-          ))}
           {fcChargers.map(({ x, y, name }) => (
             <rect
               key={name}
@@ -205,37 +204,18 @@ export const ObserverMinimap = memo(function ObserverMinimap({
               fill="var(--green)"
             />
           ))}
-          {desks.map(({ x, id }) => (
+          {layout?.benches.map(({ x, y }) => (
             <circle
-              key={id}
+              key={x}
               cx={x + 0.5}
-              cy={h - operatorY - 0.5}
+              cy={h - y - 0.5}
               r="1.35"
               fill="var(--gold)"
             />
           ))}
         </>
       )}
-      {center &&
-        centerZones.map((zone) => (
-          <g key={zone.id}>
-            {lines.map(({ row, tip, door }) => {
-              const start = planPoint(map, ...zone.cell(door, outside)),
-                end = planPoint(map, ...zone.cell(tip, row));
-              return (
-                <path
-                  key={tip}
-                  d={`M${start.x} ${start.y} V${end.y} H${end.x}`}
-                  fill="none"
-                  stroke={zone.incoming ? "var(--infeed)" : "var(--outfeed)"}
-                  strokeWidth="0.9"
-                  strokeLinecap="square"
-                />
-              );
-            })}
-          </g>
-        ))}
-      {center &&
+      {profile === "center" &&
         chargers.map(({ x, y }, i) => {
           const p = planPoint(map, x, y);
           return (
@@ -245,7 +225,11 @@ export const ObserverMinimap = memo(function ObserverMinimap({
               y={p.y - 0.45}
               width="0.9"
               height="0.9"
-              fill={center.dockSlots[i] >= 0 ? "var(--green)" : "var(--infeed)"}
+              fill={
+                center && center.dockSlots[i] >= 0
+                  ? "var(--green)"
+                  : "var(--infeed)"
+              }
               stroke="var(--rack)"
               strokeWidth=".1"
             />

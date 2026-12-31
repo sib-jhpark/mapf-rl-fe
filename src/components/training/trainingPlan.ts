@@ -1,19 +1,13 @@
 import { grids } from "./experimentMap.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
-import {
-  isFulfillment,
-  slots,
-  ports,
-  chargers as fcChargers,
-  starts,
-  portSymbol,
-} from "../../domain/map/fulfillment.ts";
+import { starts } from "../../domain/map/fulfillment.ts";
+import { facilityLayout } from "./facilityLayout.ts";
 import {
   paintFulfillment,
   fulfillmentLabels,
   fulfillmentFocus,
 } from "./fulfillmentPaint.ts";
-import type { MapNodeType } from "../../domain/map/types.ts";
+import type { FacilitySymbol } from "../map/drawMapNode.ts";
 import {
   maxTrainingCells,
   type TrainingFrame,
@@ -36,11 +30,9 @@ import {
 } from "./centerLayout.ts";
 import { PlanCamera, planGestures, recentPath } from "./planCamera.ts";
 import { planNodeAt, nodeCardPosition, type PlanNode } from "./planNode.ts";
-import { drawMapNode } from "../map/drawMapNode.ts";
 import { controlFloor, controlRobot } from "./controlMap.ts";
 import {
   bindGuideHover,
-  centerRackCells,
   centerCaptions,
   centerStations,
   drawFlowLabels,
@@ -79,7 +71,7 @@ export function openPlan(
   reportZoom: (value: number) => void,
   detach: () => void,
   inspect: (node?: PlanNode) => void,
-  hover: (type?: MapNodeType) => void,
+  hover: (type?: FacilitySymbol) => void,
 ): Display {
   const ctx = canvas.getContext("2d", { alpha: false })!;
   let key = "",
@@ -101,9 +93,9 @@ export function openPlan(
   resize.observe(canvas);
   signal.addEventListener("abort", () => resize.disconnect(), { once: true });
   const camera = new PlanCamera();
-  const guideCells = new Map<number, MapNodeType>();
+  let guideCells: ReadonlyMap<number, FacilitySymbol> | undefined;
   bindGuideHover(canvas, signal, hover, (px, py) => {
-    if (!isCenter && !guideCells.size) return;
+    if (!guideCells?.size) return;
     const { x, y } = camera.unproject({ x: px, y: py });
     const { widthCells, heightCells } = bounds;
     if (x >= 0 && x < widthCells && y >= 0 && y < heightCells)
@@ -198,8 +190,9 @@ export function openPlan(
     detailed: boolean,
     overviewPixels: number,
   ) {
-    const center = isCenterFrame(frame);
-    const fc = isFulfillment(frame);
+    const facilities = facilityLayout(frame.free);
+    const center = facilities?.profile === "center";
+    const fc = facilities?.profile === "fulfillment";
     const grid = grids.get(frame.free);
     const pixels =
       style === "classic" || detailed ? 96 : grid ? overviewPixels : 36;
@@ -210,14 +203,15 @@ export function openPlan(
       "|" +
       dark +
       "|" +
-      (center || fc ? frame.scene : frame.kind) +
+      (facilities?.profile ?? frame.kind) +
       "|" +
       (fc ? detailed + "|" : "");
     if (free === frame.free && key.startsWith(prefix)) return;
     free = frame.free;
-    const id = fc
-      ? prefix
-      : prefix + (grid ? grid.rows.join("\n") : JSON.stringify(free));
+    const id =
+      fc || center
+        ? prefix
+        : prefix + (grid ? grid.rows.join("\n") : JSON.stringify(free));
     if (key === id) return;
     key = id;
 
@@ -241,75 +235,13 @@ export function openPlan(
     // Only the number of traversable cells is bounded by the API. Never
     // enumerate an arbitrarily large rectangle when falling back from 3D.
     const sparse = w * h > maxTrainingCells;
-    guideCells.clear();
-    if (fc) {
-      for (const { x, y } of slots) guideCells.set((h - 1 - y) * w + x, "rack");
-      for (const { x, y, kind } of Object.values(ports))
-        guideCells.set((h - 1 - y) * w + x, portSymbol(kind));
-      for (const { x, y } of fcChargers)
-        guideCells.set((h - 1 - y) * w + x, "charger");
-      paintFulfillment(
-        ink,
-        style === "classic" ? "classic" : "control",
-        dark,
-        detailed,
-      );
+    guideCells = facilities?.symbols;
+    if (style !== "classic") {
+      controlFloor(ink, bounds, free, dark, sparse, detailed);
       return;
     }
-    if (center) {
-      for (const [x, y] of centerRackCells(frame.free))
-        guideCells.set((h - 1 - y) * w + x, "rack");
-      for (const {
-        cell: [x, y],
-        type,
-      } of centerStations)
-        guideCells.set((h - 1 - y) * w + x, type);
-    }
-    if (style !== "classic") {
-      controlFloor(ink, bounds, free, center, dark, sparse, detailed);
-      if (grid) {
-        const px = detailed ? 32 : 18;
-        ink.save();
-        ink.scale(1 / px, 1 / px);
-        grid.rows.forEach((r, j) =>
-          [...r].forEach((c, i) => {
-            if (c === "." || c === "#") return;
-            if (c === "R" || c === "W") {
-              const type = c === "R" ? "rack" : "place";
-              guideCells.set(j * w + i, type);
-              drawMapNode(ink, type, i * px, j * px, px, px, dark);
-            } else {
-              ink.fillStyle = "#0891b2";
-              ink.font = "bold " + px * 0.76 + "px sans-serif";
-              ink.fillText(
-                "↑→↓←"["^>v<".indexOf(c)],
-                i * px + 0.15 * px,
-                j * px + 0.78 * px,
-              );
-            }
-          }),
-        );
-        ink.restore();
-      }
-      if (center) {
-        const size = detailed ? 32 : 18;
-        ink.save();
-        ink.scale(1 / size, 1 / size);
-        for (const {
-          cell: [x, y],
-          type,
-        } of centerStations)
-          drawMapNode(
-            ink,
-            type,
-            x * size,
-            (h - 1 - y) * size,
-            size,
-            size,
-            dark,
-          );
-        ink.restore();
-      }
+    if (fc) {
+      paintFulfillment(ink, "classic", dark, detailed);
       return;
     }
     const aisles = new Set<number>();
@@ -498,23 +430,19 @@ export function openPlan(
     const r = frame.robots[slot];
     const centerView = isCenterFrame(frame) ? frame : undefined;
     interactive = control && !clean;
-    isCenter = !!centerView;
+    const profile = facilityLayout(frame.free)?.profile;
+    isCenter = profile === "center";
     selectedNode = interactive ? plan.node : undefined;
-    const fc = isFulfillment(frame);
-    const margin = fc ? 10 : centerView ? -outside : 0;
+    const fc = profile === "fulfillment";
+    const demo = isFulfillmentFrame(frame);
+    const margin = fc ? 10 : isCenter ? -outside : 0;
     const fit = Math.max(
       0.0001,
       Math.min(
         Math.max(1, w - 26) / (bounds.widthCells + 0.25),
         Math.max(1, h - 18) /
           (bounds.heightCells +
-            (fc
-              ? 2 * margin
-              : centerView
-                ? 1.75
-                : frame.conveyors
-                  ? 1.1
-                  : 0.25)),
+            (fc ? 2 * margin : isCenter ? 1.75 : frame.conveyors ? 1.1 : 0.25)),
       ),
     );
     const target = follow ? planPoint(bounds, r.x, r.y) : undefined;
@@ -591,7 +519,7 @@ export function openPlan(
     ctx.translate(left, top);
     ctx.scale(scale, scale);
     if (fc && !clean) fulfillmentLabels(ctx, scale, dark, plan.ko);
-    if (centerView && !clean) drawFlowLabels(ctx, scale, dark, plan.ko);
+    if (isCenter && !clean) drawFlowLabels(ctx, scale, dark, plan.ko);
     const highlight = control
       ? selectionColor(dark)
       : dark
@@ -700,7 +628,7 @@ export function openPlan(
       } else {
         const yaw = robot.yawRadians ?? labYaw(robot.heading);
         ctx.rotate(-yaw);
-        const type = fc ? starts[i].type : undefined;
+        const type = demo ? starts[i].type : undefined;
         if (fc && scale < 8) ctx.scale(8 / scale, 8 / scale);
         const length = unit?.model === "stacker" || type === "P" ? 0.47 : 0.4;
         ctx.roundRect(-length, -0.32, length * 2, 0.64, 0.105);
@@ -785,7 +713,7 @@ export function openPlan(
       const unit = centerView?.handling[i];
       const text =
         (held ? "! " : "") +
-        (fc
+        (demo
           ? starts[i].id
           : (control && (chosen || detailed) ? "robot-" : "") +
             String(i + 1).padStart(2, "0")) +
@@ -806,7 +734,7 @@ export function openPlan(
         const y = p.y + (dy === -2 ? -gap - 16 : dy * gap);
         if (x - width / 2 < 0 || x + width / 2 > w) continue;
         if (
-          (centerView &&
+          (isCenter &&
             !held &&
             !chosen &&
             centerCaptions.some(
@@ -832,7 +760,7 @@ export function openPlan(
           )
         )
           continue;
-        if (centerView) {
+        if (isCenter) {
           const col = (x - left) / scale - 0.5;
           const row = bounds.heightCells - (y - top) / scale - 0.5;
           if (

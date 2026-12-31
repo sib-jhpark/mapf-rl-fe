@@ -6,6 +6,10 @@ const loops: [number, number][] = [
   [1, 8],
   [14, 8],
 ];
+export function previewShelf(x: number, y: number) {
+  return [2, 3, 5, 6, 7, 9, 10].includes(x % 13) && [2, 3, 4].includes(y % 7);
+}
+
 export function previewGeometry(
   w: number,
   h: number,
@@ -14,9 +18,7 @@ export function previewGeometry(
   if (w !== 26 || h !== 14) return false;
   for (let z = 0; z < h; z++)
     for (let x = 0; x < w; x++) {
-      const shelf =
-        [2, 3, 5, 6, 7, 9, 10].includes(x % 13) && [2, 3, 4].includes(z % 7);
-      if (occupied(x, z) !== shelf) return false;
+      if (occupied(x, z) !== previewShelf(x, z)) return false;
     }
   return true;
 }

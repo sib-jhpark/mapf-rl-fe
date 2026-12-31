@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Layers, List, X } from "lucide-react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import type { MapNodeType, MapTopology } from "../../domain/map/types.ts";
-import { drawMapNode } from "./drawMapNode.ts";
+import { drawMapNode, type FacilitySymbol } from "./drawMapNode.ts";
 
 const guide = {
   pick: {
@@ -26,14 +26,22 @@ const guide = {
     en: ["Buffer", "Robots wait here temporarily."],
   },
   rack: {
-    ko: ["보관 랙", "화물을 보관하는 선반"],
+    ko: ["보관랙", "화물을 보관하는 선반"],
     en: ["Rack", "Shelves for storing cargo."],
+  },
+  mobileRack: {
+    ko: ["이동랙", "로봇이 들어 옮기는 선반"],
+    en: ["Mobile rack", "A shelf transported by a robot."],
+  },
+  highBay: {
+    ko: ["고층랙", "여러 단에 화물을 보관하는 고정 선반"],
+    en: ["High bay", "Fixed storage with multiple levels."],
   },
 };
 type SymbolType = keyof typeof guide;
 const symbols = Object.keys(guide) as SymbolType[];
 
-function symbolFor(type?: MapNodeType) {
+function symbolFor(type?: FacilitySymbol) {
   if (type === "waypoint" || type === "pillar") return;
   return type === "workstation" ? "place" : type;
 }
@@ -54,7 +62,8 @@ function GuideRow({
     if (!ctx) return;
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, 24, 24);
-    if (drawSample) drawSample(ctx, type);
+    if (drawSample && type !== "mobileRack" && type !== "highBay")
+      drawSample(ctx, type);
     else drawMapNode(ctx, type, 0, 0, 24, 24, theme === "dark");
   }, [theme, type, drawSample]);
   const [title, detail] = guide[type][language];
@@ -79,21 +88,28 @@ function GuideRow({
 
 export function MapGuide({
   topology,
+  facilities,
   hovered,
   drawSample,
 }: {
   drawSample?: DrawSample;
   topology?: MapTopology;
-  hovered?: MapNodeType;
+  hovered?: FacilitySymbol;
+  facilities?: ReadonlySet<FacilitySymbol>;
 }) {
   const { language } = useAppConfig();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const items = useMemo(() => {
-    if (!topology) return symbols.filter((type) => type !== "chute");
+    if (facilities) return symbols.filter((type) => facilities.has(type));
+    if (!topology)
+      return symbols.filter(
+        (type) =>
+          type !== "chute" && type !== "mobileRack" && type !== "highBay",
+      );
     const present = new Set(topology.nodes.map((node) => symbolFor(node.type)));
     return symbols.filter((type) => present.has(type));
-  }, [topology]);
+  }, [topology, facilities]);
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => {

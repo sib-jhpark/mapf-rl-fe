@@ -1,5 +1,5 @@
+import { facilityLayout, type RackSymbol } from "./facilityLayout.ts";
 import {
-  fulfillmentCells,
   cell as gridIndex,
   portSymbol,
   portByCell,
@@ -44,6 +44,7 @@ export type PlanNode = GridCell &
       | "workstation"
       | "pillar"
       | "dock";
+    rack?: RackSymbol;
     service?: PortKind;
     model?: Model | "PM";
     traversable: boolean;
@@ -68,10 +69,19 @@ export function planNodeAt(
   const cell = { column, row };
   const world = cellToWorld(cell, bounds.resolutionMeters, bounds.origin);
   const traversable = free.some(([x, y]) => x === world.x && y === world.y);
-  // Sparse maps only draw the listed cells, never the gaps between them.
+  const layout = facilityLayout(free);
+  const symbol = layout?.symbols.get(
+    (heightCells - 1 - row) * widthCells + column,
+  );
+  const rack =
+    symbol === "rack" || symbol === "mobileRack" || symbol === "highBay"
+      ? symbol
+      : undefined;
+  // Sparse maps expose only painted cells, including explicitly marked racks.
   if (
-    free !== fulfillmentCells &&
     !traversable &&
+    !symbol &&
+    layout?.profile !== "fulfillment" &&
     widthCells * heightCells > maxTrainingCells
   )
     return;
@@ -81,8 +91,14 @@ export function planNodeAt(
     id: cellToNodeId(cell, widthCells),
     traversable,
     type: traversable ? "waypoint" : "rack",
+    ...(rack && { rack }),
   };
-  if (free === fulfillmentCells) {
+  if (layout?.profile === "grid") {
+    if (symbol === "place") node.type = "place";
+    if (!traversable && !rack) node.type = "pillar";
+    return node;
+  }
+  if (layout?.profile === "fulfillment") {
     const { x, y } = world;
     const port = portByCell.get(gridIndex(x, y));
     const key = equipment(x, y);
@@ -133,7 +149,7 @@ export function planNodeAt(
       ? { ...node, type: "rack", zone: key, model: rack.type }
       : { ...node, type: "pillar" };
   }
-  if (!center) return node;
+  if (!center && layout?.profile !== "center") return node;
 
   const zone =
     centerZones[

@@ -47,7 +47,7 @@ export function checkGrid(grid: Grid) {
         typeof r !== "string" ||
         r.length !== grid.rows[0].length ||
         r.length > maxExperimentSide ||
-        !/^[.#RW^>v<]+$/.test(r),
+        !/^[.#RMHW^>v<]+$/.test(r),
     )
   )
     throw Error(`Invalid grid (1–${maxExperimentSide})`);
@@ -125,7 +125,7 @@ export function floor(grid: Grid) {
   const free: TrainingFrame["free"] = [];
   grid.rows.forEach((r, j) =>
     [...r].forEach((c, i) => {
-      if (!"#R".includes(c)) free.push([i, grid.rows.length - 1 - j]);
+      if (!"#RMH".includes(c)) free.push([i, grid.rows.length - 1 - j]);
     }),
   );
   grids.set(free, grid);

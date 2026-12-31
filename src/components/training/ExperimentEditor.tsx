@@ -1,4 +1,10 @@
-import { maxExperimentSide } from "../../contracts/adapters/localTraining.ts";
+import { gridSymbol } from "./facilityLayout.ts";
+import { controlFloor } from "./controlMap.ts";
+import { trainingBounds } from "./geometry.ts";
+import {
+  maxExperimentSide,
+  maxTrainingCells,
+} from "../../contracts/adapters/localTraining.ts";
 import type { Run } from "./experimentRun.ts";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { drawMapNode } from "../map/drawMapNode.ts";
@@ -6,6 +12,7 @@ import { defaultApiClient } from "../../services/api/client.ts";
 import { generateUuidV4 } from "../../utils/ids/ids.ts";
 import {
   experimentViews,
+  floor,
   checkGrid,
   exportGrid,
   importMap,
@@ -17,6 +24,15 @@ import {
   type Point,
 } from "./experimentMap.ts";
 
+const tileColors: Record<string, string> = {
+  ".": "#f8fafc",
+  "#": "#364457",
+  R: "#a5b4fc",
+  M: "#5eead4",
+  H: "#60a5fa",
+  W: "#e9ac41",
+};
+
 function paint(canvas: HTMLCanvasElement, rows: string[], cell: number) {
   const ctx = canvas.getContext("2d")!;
   canvas.width = cell * rows[0].length;
@@ -27,20 +43,11 @@ function paint(canvas: HTMLCanvasElement, rows: string[], cell: number) {
     [...row].forEach((c, x) => {
       const u = x * cell,
         v = y * cell;
-      ctx.fillStyle =
-        c === "#"
-          ? "#364457"
-          : c === "R"
-            ? "#8595b1"
-            : c === "W"
-              ? "#e9ac41"
-              : c === "."
-                ? "#f8fafc"
-                : "#0e91ab";
+      ctx.fillStyle = tileColors[c] ?? "#0e91ab";
       ctx.fillRect(u, v, cell - (cell > 8 ? 1 : 0), cell - (cell > 8 ? 1 : 0));
       if (cell < 12) return;
-      if (c === "R" || c === "W")
-        drawMapNode(ctx, c === "R" ? "rack" : "place", u, v, cell, cell, false);
+      const symbol = gridSymbol(c);
+      if (symbol) drawMapNode(ctx, symbol, u, v, cell, cell, false);
       if ("^>v<".includes(c)) {
         ctx.fillStyle = "white";
         ctx.font = "bold " + cell * 0.75 + "px sans-serif";
@@ -53,20 +60,27 @@ function paint(canvas: HTMLCanvasElement, rows: string[], cell: number) {
     }),
   );
 }
-function Mini({ rows }: { rows: string[] }) {
+function Mini({ grid }: { grid: Grid }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(
-    () =>
-      paint(
-        canvas.current!,
-        rows,
-        Math.min(
-          18,
-          Math.max(2, Math.floor(460 / Math.max(rows[0].length, rows.length))),
-        ),
-      ),
-    [rows],
-  );
+  useEffect(() => {
+    const el = canvas.current!;
+    // The catalog includes historical revisions. Only paint visible cards.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      const free = floor(grid);
+      const bounds = trainingBounds(free);
+      const { widthCells: w, heightCells: h } = bounds;
+      const scale = Math.min(18, Math.max(2, Math.floor(640 / Math.max(w, h))));
+      el.width = w * scale;
+      el.height = h * scale;
+      const ctx = el.getContext("2d")!;
+      ctx.scale(scale, scale);
+      controlFloor(ctx, bounds, free, false, w * h > maxTrainingCells, false);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [grid]);
   return <canvas ref={canvas} aria-hidden />;
 }
 const blank = () => ({
@@ -319,7 +333,7 @@ export function ExperimentEditor({
             return (
               <article key={keyOf(m)}>
                 <button className="mx-pick" onClick={() => choose(m)}>
-                  <Mini rows={m.rows} />
+                  <Mini grid={m} />
                   <strong>
                     {m.name} · v{m.revision}
                   </strong>
@@ -426,7 +440,7 @@ export function ExperimentEditor({
             {size(draft.rows)} m
           </div>
           <div className="mx-row">
-            {[...".#RW^>v<"].map((c, i) => (
+            {[...".#RMHW^>v<"].map((c, i) => (
               <button
                 key={c}
                 aria-pressed={brush === c}
@@ -437,7 +451,9 @@ export function ExperimentEditor({
                     ? [
                         "바닥 / 지우개",
                         "장애물",
-                        "랙",
+                        "보관랙",
+                        "이동랙",
+                        "고층랙",
                         "작업 지점",
                         "시작 ↑",
                         "시작 →",
@@ -447,7 +463,9 @@ export function ExperimentEditor({
                     : [
                         "Floor / Erase",
                         "Wall",
-                        "Rack",
+                        "Storage rack",
+                        "Mobile rack",
+                        "High bay",
                         "Job",
                         "Start ↑",
                         "Start →",

@@ -1,4 +1,4 @@
-import type { MapNodeType } from "../../domain/map/types.ts";
+import type { FacilitySymbol } from "../map/drawMapNode.ts";
 import {
   centerDepth,
   centerWidth,
@@ -40,11 +40,11 @@ export function centerRackCells(free: Cell[]) {
 export function bindGuideHover(
   canvas: HTMLCanvasElement,
   signal: AbortSignal,
-  hover: (type?: MapNodeType) => void,
-  hit: (x: number, y: number) => MapNodeType | undefined,
+  hover: (type?: FacilitySymbol) => void,
+  hit: (x: number, y: number) => FacilitySymbol | undefined,
 ) {
-  let hovered: MapNodeType | undefined;
-  function show(type?: MapNodeType) {
+  let hovered: FacilitySymbol | undefined;
+  function show(type?: FacilitySymbol) {
     if (type === hovered) return;
     hovered = type;
     hover(type);

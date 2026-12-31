@@ -17,9 +17,12 @@ const colors = {
   buffer: ["#8B5CF6", "#A78BFA", "#7C3AED"],
 };
 
+// Display-only variants keep the operational topology contract unchanged.
+export type FacilitySymbol = MapNodeType | "mobileRack" | "highBay";
+
 export function drawMapNode(
   bgCtx: CanvasRenderingContext2D,
-  type: MapNodeType,
+  type: FacilitySymbol,
   x: number,
   y: number,
   cellW: number,
@@ -31,7 +34,37 @@ export function drawMapNode(
   if (type === "waypoint" || type === "pillar" || cellMin <= 0) return;
   const pad = Math.min(cellMin * 0.15, Math.max(1, cellMin * 0.08));
   bgCtx.save();
-  if (type !== "rack") {
+  if (type === "mobileRack" || type === "highBay") {
+    bgCtx.translate(x, y);
+    bgCtx.scale(cellW / 24, cellH / 24);
+    const mobile = type === "mobileRack";
+    const edge = mobile
+      ? isDark
+        ? "#5eead4"
+        : "#0f766e"
+      : isDark
+        ? "#93c5fd"
+        : "#1d4ed8";
+    bgCtx.fillStyle = edge + "24";
+    bgCtx.strokeStyle = edge;
+    bgCtx.lineWidth = isCompact ? 2 : 1.6;
+    bgCtx.beginPath();
+    bgCtx.roundRect(3, 2, 18, mobile ? 14 : 20, mobile ? 4 : 1);
+    bgCtx.fill();
+    bgCtx.stroke();
+    bgCtx.fillStyle = edge;
+    if (mobile) {
+      bgCtx.fillRect(6, 8, 12, 2);
+      for (const u of [7, 17]) {
+        bgCtx.beginPath();
+        bgCtx.arc(u, 20, 2.4, 0, 2 * Math.PI);
+        bgCtx.fill();
+      }
+    } else {
+      for (const v of [6, 11, 16]) bgCtx.fillRect(3, v, 18, 2);
+      bgCtx.fillRect(11, 2, 2, 20);
+    }
+  } else if (type !== "rack") {
     const symbol = type === "workstation" ? "place" : type;
     const [edge, bright, ink] = colors[symbol];
     bgCtx.fillStyle = edge + (isDark ? "29" : "1f");

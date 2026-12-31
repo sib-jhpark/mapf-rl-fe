@@ -1,15 +1,10 @@
 import { robotSymbols, type RobotModel } from "./robotSymbols.ts";
 import type { ObserverRow } from "./observerStats.ts";
-import {
-  centerZones,
-  centerDepth,
-  equipmentAt,
-  lines,
-  outside,
-} from "./centerLayout.ts";
+import { centerZones, centerDepth, lines, outside } from "./centerLayout.ts";
 import { planPoint, type trainingBounds } from "./geometry.ts";
-import { drawMapNode } from "../map/drawMapNode.ts";
-import type { MapNodeType } from "../../domain/map/types.ts";
+import { FacilityLayout, facilityLayout } from "./facilityLayout.ts";
+import { paintFacilities } from "./facilityPaint.ts";
+import { paintFulfillment } from "./fulfillmentPaint.ts";
 import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 
 // The warehouse and the operations viewport use the same station artwork.
@@ -18,39 +13,33 @@ export function controlFloor(
   ctx: CanvasRenderingContext2D,
   bounds: ReturnType<typeof trainingBounds>,
   free: TrainingFrame["free"],
-  center: boolean,
   dark: boolean,
   sparse: boolean,
   detailed: boolean,
 ) {
-  const w = bounds.widthCells,
-    h = bounds.heightCells;
+  const layout = facilityLayout(free);
+  // Floor markings sit below equipment. Line arrows and level labels sit above.
+  const plan =
+    layout ?? new FacilityLayout(bounds.widthCells, bounds.heightCells, "grid");
+  if (plan.profile === "fulfillment")
+    paintFulfillment(ctx, "control", dark, detailed);
+  else paintFloor(ctx, bounds, free, plan, !layout, dark, sparse);
+  paintFacilities(ctx, plan, dark, detailed);
+  if (plan.profile === "center") centerDetails(ctx, dark, detailed);
+}
+
+function paintFloor(
+  ctx: CanvasRenderingContext2D,
+  bounds: ReturnType<typeof trainingBounds>,
+  free: TrainingFrame["free"],
+  plan: FacilityLayout,
+  inferRacks: boolean,
+  dark: boolean,
+  sparse: boolean,
+) {
+  const { width: w, height: h } = plan;
+  const center = plan.profile === "center";
   const ground = dark ? "#161618" : "#fbfbfd";
-  const cell = detailed ? 32 : 18;
-  const node = (type: MapNodeType, u: number, v: number) => {
-    ctx.save();
-    ctx.scale(1 / cell, 1 / cell);
-    drawMapNode(ctx, type, u * cell, v * cell, cell, cell, dark);
-    ctx.restore();
-  };
-  function text(
-    x: number,
-    y: number,
-    label: string,
-    color: string,
-    size: number,
-  ) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(0.01, 0.01);
-    ctx.fillStyle = color;
-    ctx.font =
-      "bold " + Math.round(size * 100) + "px 'JetBrains Mono', monospace";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, 0, 1);
-    ctx.restore();
-  }
   ctx.fillStyle = sparse ? (dark ? "#27272a" : "#e2e8f0") : ground;
   ctx.fillRect(0, 0, w, h);
   const open = new Set<number>();
@@ -67,7 +56,6 @@ export function controlFloor(
   for (let v = 0; v < h; v++)
     for (let u = 0; u < w; u++) {
       const y = h - 1 - v;
-      const type = center ? equipmentAt(u, y) : undefined;
       const storage =
         center &&
         u > 0 &&
@@ -87,7 +75,13 @@ export function controlFloor(
         ctx.strokeStyle = dark ? "#ffffff0a" : "#0000000b";
         ctx.strokeRect(u, v, 1, 1);
       }
-      if (!open.has(v * w + u) && (!type || type === "bay")) node("rack", u, v);
+      if (!center && !open.has(v * w + u)) {
+        if (inferRacks) plan.add(u, y, "rack");
+        else if (!plan.symbols.has(v * w + u)) {
+          ctx.fillStyle = dark ? "#516478" : "#9badbd";
+          ctx.fillRect(u, v, 1, 1);
+        }
+      }
     }
   if (!center) return;
   for (const [v, color] of [
@@ -98,6 +92,31 @@ export function controlFloor(
   ] as const) {
     ctx.fillStyle = color + (dark ? "20" : color === "#f59e0b" ? "0d" : "14");
     ctx.fillRect(1, v + 0.025, w - 2, 0.95);
+  }
+}
+
+function centerDetails(
+  ctx: CanvasRenderingContext2D,
+  dark: boolean,
+  detailed: boolean,
+) {
+  function text(
+    x: number,
+    y: number,
+    label: string,
+    color: string,
+    size: number,
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(0.01, 0.01);
+    ctx.fillStyle = color;
+    ctx.font =
+      "bold " + Math.round(size * 100) + "px 'JetBrains Mono', monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 0, 1);
+    ctx.restore();
   }
   for (const zone of centerZones) {
     const incoming = zone.incoming;
@@ -112,30 +131,10 @@ export function controlFloor(
     const X = (u: number) => zone.cell(u, 0)[0] + 0.5;
     const Y = (v: number) => centerDepth - zone.cell(0, v)[1] - 0.5;
     for (const { tip, door, row } of lines) {
-      // The approach is visible on both sides of the map boundary.
-      ctx.lineCap = "butt";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(X(door), Y(outside));
-      ctx.lineTo(X(door), Y(row));
-      ctx.lineTo(X(tip - 0.44), Y(row));
-      ctx.lineWidth = 0.87;
-      ctx.strokeStyle = line;
-      ctx.stroke();
-      ctx.lineWidth = 0.74;
-      ctx.strokeStyle = ground;
-      ctx.stroke();
-      ctx.strokeStyle = line + (dark ? "38" : "26");
-      ctx.stroke();
       function arrows(x: number, y: number, angle: number, length: number) {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(angle);
-        if (detailed) {
-          ctx.fillStyle = dark ? "#ffffff35" : "#35466036";
-          for (let i = 0.1; i < length; i += 0.15)
-            ctx.fillRect(i, -0.33, 0.036, 0.66);
-        }
         ctx.strokeStyle = accent;
         ctx.lineWidth = 0.085;
         for (let i = 1; i < length - 0.1; i += 2.8) {
