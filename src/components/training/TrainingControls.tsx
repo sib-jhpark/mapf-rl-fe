@@ -128,7 +128,8 @@ export function NumberField({
       id={id}
       type="number"
       required
-      {...limits[field]}
+      min={limits[field].min}
+      max={field === "seconds" ? undefined : limits[field].max}
       disabled={disabled}
       value={Number.isNaN(value) ? "" : value}
       onChange={(e) => change(e.target.valueAsNumber)}

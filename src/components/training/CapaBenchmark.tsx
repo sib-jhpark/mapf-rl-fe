@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
 import {
   baselineIds,
+  capaOrderLabel,
   fleetKey,
   inRange,
   limits,
@@ -84,6 +85,9 @@ function Summary({
                   {r.validSamples ?? 0}/{samples}
                 </td>
                 <td>
+                  {r.previousEngine && (
+                    <div>{t("이전 버전", "Previous version")}</div>
+                  )}
                   {r.measuredAt
                     ? new Date(r.measuredAt).toLocaleString()
                     : r.status
@@ -129,8 +133,9 @@ export function CapaTable({ ko, run }: { ko: boolean; run: Run }) {
   return (
     <section className="space-y-2">
       <strong>
-        CAPA · {run.config.robots} AMR · {run.config.ticks / ticksPerSecond}s ·
-        Seed {run.config.seed} · {experimentStatus(run.status, ko)}
+        CAPA · {capaOrderLabel(run.config, ko)} · {run.config.robots} AMR ·{" "}
+        {run.config.ticks / ticksPerSecond}s · Seed {run.config.seed} ·{" "}
+        {experimentStatus(run.status, ko)}
         {run.config.fleet &&
           " · " + fleetLabel(run.config.fleet, ko, run.config.motion)}
         {run.reference &&
@@ -175,7 +180,6 @@ export function useCapaMeasurements(
     samples: String(samples),
     ...(settings.fleet ? { fleet: fleetKey(settings.fleet)! } : {}),
   }).toString();
-  const key = query + "#" + revision;
   useEffect(() => {
     if (
       !valid ||
@@ -190,22 +194,25 @@ export function useCapaMeasurements(
         .experiment<Snapshot>("capa?" + query, undefined, c.signal)
         .then((data) => {
           if (!Array.isArray(data.results)) throw Error("Invalid CAPA results");
-          if (!c.signal.aborted) setSnapshot({ key, data });
+          if (!c.signal.aborted) setSnapshot({ key: query, data });
         })
         .catch((e) => {
-          if (!c.signal.aborted) setSnapshot({ key, error: String(e) });
+          if (!c.signal.aborted) setSnapshot({ key: query, error: String(e) });
         });
     }, 250);
     return () => {
       clearTimeout(timer);
       c.abort();
     };
-  }, [key, query, robots, seconds, seed, valid]);
-  const current = snapshot?.key === key ? snapshot : undefined;
+  }, [query, revision, robots, seconds, seed, valid]);
+  const current = snapshot?.key === query ? snapshot : undefined;
   const saved = current?.data?.results ?? [];
-  const missing = baselineIds.filter((m) => !saved.some((r) => r.method === m));
+  const missing = baselineIds.filter(
+    (m) => !saved.some((r) => r.method === m && !r.previousEngine),
+  );
   const result =
     view &&
+    view.config.orderMode === "continuous-random-v1" &&
     motionKey(view.config.motion) === motion &&
     fleetKey(view.config.fleet) === fleetKey(settings.fleet) &&
     view.config.capaSamples === samples &&
@@ -267,7 +274,7 @@ export function CapaBenchmark({
     <section className="space-y-3">
       <div className="mx-row">
         <label>
-          {t("연속 주문 횟수", "Continuous orders")}{" "}
+          {t("측정 반복 횟수", "Measurement repeats")}{" "}
           <select
             disabled={busy}
             value={samples}
@@ -306,8 +313,8 @@ export function CapaBenchmark({
       </div>
       <p>
         {t(
-          "동일한 연속 주문으로 시간당 완료 건수를 측정합니다. 저장된 기준값은 재사용하며, MBRL은 선택한 경우에만 평가합니다.",
-          "Jobs per hour on identical orders. Selected runs reuse saved baselines and evaluate MBRL only if selected.",
+          "작업을 마칠 때마다 새 목적지를 무작위로 배정합니다. 같은 회차에서는 모든 알고리즘이 로봇별로 같은 주문 순서를 사용합니다.",
+          "Each completed job triggers a new random destination. All algorithms use the same per-robot sequence in each repeat.",
         )}
       </p>
       <div className="mx-row">

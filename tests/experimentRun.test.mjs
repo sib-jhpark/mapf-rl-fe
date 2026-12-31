@@ -297,3 +297,20 @@ test("episode estimates exclude G0 and use the advertised map training budget", 
     "최대 학습 반복 6회 · 에피소드당 최대 300초 · 난수 시드 6601",
   );
 });
+
+test("long scenes retain their duration for both training and CAPA", () => {
+  for (const seconds of [301, 3600, 86400]) {
+    assert(inRange(seconds, limits.seconds));
+    for (const mode of ["train", "compare"]) {
+      const config = runConfig(
+        map,
+        { ...defaultSettings, seconds },
+        mode,
+        ["astar"],
+        "",
+      );
+      assert.equal(config.ticks, seconds * 10);
+      assert.equal(settingsFrom(config).seconds, seconds);
+    }
+  }
+});

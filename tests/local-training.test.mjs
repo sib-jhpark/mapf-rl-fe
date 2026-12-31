@@ -258,6 +258,13 @@ test("DEV playback uses the shortest rotation and ends at the recorded final tic
     0,
     new AbortController().signal,
   );
+  const long = {
+    ...record,
+    periodTicks: 3010,
+    frames: Array(3011).fill(record.frames[0]),
+  };
+  assert.equal(adaptTrajectory(long, "continuous", true).periodTicks, 3010);
+  assert.throws(() => adaptTrajectory(long, "continuous"));
   const half = poseAt(value, 50);
   assert.equal(half.robots[0].x, 0.5);
   assert.ok(Math.abs(half.robots[0].yawRadians - Math.PI) < 1e-6);

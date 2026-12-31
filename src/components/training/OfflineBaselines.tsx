@@ -105,19 +105,24 @@ export function OfflineBaselines({
   const all = count === total;
   const message = !validMotion(settings.motion)
     ? t("주행 설정을 확인하세요.", "Check motion limits.")
-    : invalid
-      ? fields[invalid] +
-        " · " +
-        limits[invalid].min +
-        " – " +
-        limits[invalid].max
-      : error ||
-        current?.error ||
-        (!current
-          ? t("기준값 조회 중", "Loading baselines")
-          : !current.data?.engine
-            ? t("CAPA 워커 연결 대기", "Waiting for CAPA worker")
-            : "");
+    : invalid === "seconds"
+      ? t(
+          "장면 시간은 1초 이상의 정수로 입력하세요.",
+          "Enter whole seconds starting at 1.",
+        )
+      : invalid
+        ? fields[invalid] +
+          " · " +
+          limits[invalid].min +
+          " – " +
+          limits[invalid].max
+        : error ||
+          current?.error ||
+          (!current
+            ? t("기준값 조회 중", "Loading baselines")
+            : !current.data?.engine
+              ? t("CAPA 워커 연결 대기", "Waiting for CAPA worker")
+              : "");
   const conditions = new Map<string, Run["config"]>();
   for (const { config: c, status } of runs) {
     if (status !== "COMPLETED" || !c.capaSamples) continue;
@@ -140,7 +145,7 @@ export function OfflineBaselines({
   return (
     <section className="capa-rail">
       <label className="capa-samples">
-        {t("연속 주문 횟수", "Continuous orders")}
+        {t("측정 반복 횟수", "Measurement repeats")}
         <select
           disabled={busy}
           value={samples}
@@ -151,6 +156,12 @@ export function OfflineBaselines({
           ))}
         </select>
       </label>
+      <p>
+        {t(
+          "연속 랜덤 · 작업을 마칠 때마다 새 목적지를 배정합니다.",
+          "Continuous random · Each completed job triggers a new destination.",
+        )}
+      </p>
       {conditions.size > 0 && (
         <details className="capa-history">
           <summary>
@@ -250,6 +261,12 @@ export function OfflineBaselines({
                   ? "MBRL G" + policy.generation
                   : "MBRL";
             const failed = row && row.status !== "COMPLETED" && !busy;
+            const state =
+              progress?.method === id
+                ? t("측정 중", "Running")
+                : failed
+                  ? experimentStatus(row.status, ko)
+                  : undefined;
             return (
               <tr key={id} data-selected={checked} aria-disabled={unavailable}>
                 <th scope="row">
@@ -274,6 +291,11 @@ export function OfflineBaselines({
                     />
                     <span>
                       {label}
+                      {stored?.previousEngine && (
+                        <small className="policy-state">
+                          {t("이전 버전", "Previous version")}
+                        </small>
+                      )}
                       {mbrl && !training && (
                         <small className="policy-state">
                           {policy
@@ -287,11 +309,10 @@ export function OfflineBaselines({
                   </label>
                 </th>
                 <td title={row?.error ?? stored?.measuredAt}>
-                  {progress?.method === id
-                    ? t("측정 중", "Running")
-                    : failed
-                      ? experimentStatus(row.status, ko)
-                      : num(stored?.capa)}
+                  {stored ? num(stored.capa) : (state ?? "—")}
+                  {stored && state && (
+                    <small className="policy-state">{state}</small>
+                  )}
                 </td>
                 <td>
                   {stored?.stddev == null ? "—" : format(stored.stddev ** 2)}
@@ -302,6 +323,14 @@ export function OfflineBaselines({
           })}
         </tbody>
       </table>
+      {saved.some((r) => r.previousEngine) && (
+        <p>
+          {t(
+            "이전 버전의 결과는 같은 조건에서 측정한 참고값입니다. 선택하면 새로 측정합니다.",
+            "Previous versions show results for the same settings. Select them to measure again.",
+          )}
+        </p>
+      )}
       <p>
         {t(
           "현재 조건에서 최근 성공한 측정의 평균(건/h)과 표본분산입니다. 실측은 저장값 재사용을 제외한 성공 횟수입니다.",
@@ -311,7 +340,7 @@ export function OfflineBaselines({
       {samples === 1 && (
         <p>
           {t(
-            "표본분산은 연속 주문 2회부터 표시됩니다.",
+            "측정을 2회 이상 반복하면 표본분산을 표시합니다.",
             "Variance requires at least two samples.",
           )}
         </p>

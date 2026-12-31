@@ -34,6 +34,7 @@ import { FleetFields } from "./FleetFields.tsx";
 import { ExperimentFields } from "./ExperimentFields.tsx";
 import {
   baselineIds,
+  capaOrderLabel,
   finalPolicy,
   fleetDefaults,
   fleetTotal,
@@ -101,7 +102,7 @@ export function Experiments({
     else dialog.current?.close();
   }, [open]);
   const [budget, setBudget] = useState<EpisodeBudget>();
-  const [samples, setSamples] = useState(10);
+  const [selectedSamples, setSamples] = useState<number>();
   const [capaMethods, setCapaMethods] = useState<string[]>([]);
   const [railPolicy, selectRailPolicy] = useState("");
   const [capaPolicy, setCapaPolicy] = useState("");
@@ -134,6 +135,16 @@ export function Experiments({
   const current = maps.find((m) => keyOf(m) === key);
   const free = useMemo(() => (current ? floor(current) : []), [current]);
   const runs = history.filter((r) => keyOf(r.config) === key);
+  const samples =
+    selectedSamples ??
+    runs.find(
+      (r) =>
+        r.status === "COMPLETED" &&
+        r.config.capaSamples &&
+        r.config.orderMode === "continuous-random-v1" &&
+        compatiblePhysics(r.config),
+    )?.config.capaSamples ??
+    10;
   const latest = finalPolicy(runs);
   const selected =
     run?.runId === runId && keyOf(run.config) === key ? run : undefined;
@@ -428,7 +439,7 @@ export function Experiments({
           ? `MBRL G${config.generation}`
           : "",
       benchmark &&
-        "CAPA × " +
+        t("CAPA · 연속 랜덤 × ", "CAPA · Continuous random × ") +
           samples +
           (benchmark.force
             ? t(" 재측정", " fresh")
@@ -1165,7 +1176,10 @@ export function Experiments({
                           new Date(r.createdAt).toLocaleString(),
                           c.physicsEngine ?? "r5-v1",
                           c.capaSamples
-                            ? "CAPA × " + c.capaSamples
+                            ? "CAPA · " +
+                              capaOrderLabel(c, ko) +
+                              " × " +
+                              c.capaSamples
                             : c.mode === "train"
                               ? t("학습", "Train")
                               : t("비교", "Compare"),

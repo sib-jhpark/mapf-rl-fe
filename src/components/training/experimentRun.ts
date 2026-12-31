@@ -103,6 +103,7 @@ export interface Run {
     methods: string[];
     fast: boolean;
     capaSamples?: number;
+    orderMode?: "continuous-random-v1";
     fleet?: Fleet;
     motion?: Motion;
     remeasure?: boolean;
@@ -149,6 +150,7 @@ export interface Run {
     stddev?: number;
     validSamples?: number;
     measurementCount?: number;
+    previousEngine?: boolean;
     measuredAt?: string;
     sourceRun?: string;
     capa?: number;
@@ -251,7 +253,10 @@ export type Settings = typeof defaultSettings & {
 export const limits = {
   robots: { min: 2, max: maxTrainingRobots },
   maxGenerations: { min: 1, max: 100 },
-  seconds: { min: 1, max: 300 },
+  seconds: {
+    min: 1,
+    max: Math.floor(Number.MAX_SAFE_INTEGER / ticksPerSecond),
+  },
   seed: { min: 0, max: 2147483647 },
 };
 export function inRange(n: number, { min, max }: { min: number; max: number }) {
@@ -379,4 +384,10 @@ export function trainingSummary(c: Run["config"], ko: boolean) {
   return ko
     ? `최대 학습 반복 ${c.maxGenerations}회 · 에피소드당 최대 ${duration}초 · 난수 시드 ${c.seed}`
     : `Up to ${c.maxGenerations} iterations · ${duration}s per episode · Random seed ${c.seed}`;
+}
+
+export function capaOrderLabel(config: Run["config"], ko: boolean) {
+  if (config.orderMode === "continuous-random-v1")
+    return ko ? "연속 랜덤" : "Continuous random";
+  return ko ? "기존 왕복" : "Legacy shuttle";
 }

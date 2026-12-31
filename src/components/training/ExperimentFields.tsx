@@ -42,8 +42,8 @@ export function ExperimentFields({
       help={
         training
           ? t(
-              "에피소드 하나의 최대 가상 시간입니다. 목표를 달성하면 먼저 끝날 수 있습니다.",
-              "Maximum simulated time per episode. An episode can end sooner.",
+              "에피소드 하나의 최대 가상 시간입니다. 300초를 넘겨도 정책 계산 범위는 최대 300초입니다.",
+              "Maximum simulation time per episode. The planning window stays at most 300 seconds.",
             )
           : undefined
       }

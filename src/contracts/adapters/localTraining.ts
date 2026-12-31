@@ -351,7 +351,11 @@ export function adaptTrajectory(
     c.kind !== kind ||
     typeof c.scene !== "string" ||
     c.tickMs !== 100 ||
-    !validCount(c.periodTicks, 1, 3000) ||
+    !validCount(
+      c.periodTicks,
+      1,
+      experiment ? Number.MAX_SAFE_INTEGER : 3000,
+    ) ||
     !Array.isArray(c.free) ||
     !validCount(
       c.free.length,
