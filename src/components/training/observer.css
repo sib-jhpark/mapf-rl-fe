@@ -22,9 +22,26 @@ html:has(.amr-hud) {
   flex: 1;
   min-height: 0;
 }
-.oh-overlay {
+.oh-overlay,
+.amr-viewport > .map-guide {
   --pad: clamp(12px, 1.5vw, 26px);
   --mini: clamp(176px, 16cqw, 280px);
+  --mini-ratio: 1.78;
+}
+/* The guide button stays above the minimap. Reserve its height for both
+   the hovered facility and the expanded guide only when a minimap exists. */
+.oh-field:has(> .oh-overlay .oh-radar) .amr-viewport > .map-guide {
+  row-gap: calc(var(--pad) + var(--mini) / var(--mini-ratio) + 8px);
+}
+@container (max-height: 220px) {
+  .oh-field:has(> .oh-overlay .oh-radar) .amr-viewport > .map-guide {
+    row-gap: 6px;
+  }
+  .oh-field:has(> .oh-overlay .oh-radar) .amr-viewport > .map-guide > div {
+    margin-left: calc(var(--pad) + var(--mini));
+  }
+}
+.oh-overlay {
   --glass: color-mix(in srgb, var(--card) 70%, transparent);
   --muted: color-mix(in srgb, var(--paper) 78%, var(--card));
   display: flex;
@@ -287,7 +304,7 @@ html:has(.amr-hud) {
   top: var(--pad);
   left: var(--pad);
   width: var(--mini);
-  aspect-ratio: 1.78;
+  aspect-ratio: var(--mini-ratio);
   padding: 7px;
 }
 .oh-radar svg {
@@ -579,7 +596,8 @@ html:has(.amr-hud) {
   }
 }
 @container (max-width: 900px) {
-  .oh-overlay {
+  .oh-overlay,
+  .amr-viewport > .map-guide {
     --pad: 10px;
   }
   .oh-time span,
@@ -637,9 +655,12 @@ html:has(.amr-hud) {
   }
 }
 @container (max-width: 639px) {
-  .oh-overlay {
+  .oh-overlay,
+  .amr-viewport > .map-guide {
     --mini: clamp(94px, 34cqw, 148px);
     --pad: 8px;
+  }
+  .oh-overlay {
     font-size: 11px;
   }
   .oh-summary,
@@ -712,9 +733,12 @@ html:has(.amr-hud) {
   }
 }
 @container ((min-width: 540px) and (max-height: 290px)) or (max-height: 221px) {
-  .oh-overlay {
+  .oh-overlay,
+  .amr-viewport > .map-guide {
     --mini: 114px;
     --pad: 6px;
+  }
+  .oh-overlay {
     gap: 4px;
     font-size: 11px;
   }
@@ -770,7 +794,8 @@ html:has(.amr-hud) {
   }
 }
 @container (max-height: 221px) {
-  .oh-overlay {
+  .oh-overlay,
+  .amr-viewport > .map-guide {
     --mini: min(102px, 50cqh);
   }
   .oh-camera button {
@@ -795,9 +820,12 @@ html:has(.amr-hud) {
   }
 }
 @container (max-height: 171px) {
-  .oh-overlay {
+  .oh-overlay,
+  .amr-viewport > .map-guide {
     --mini: 42cqh;
     --pad: 4px;
+  }
+  .oh-overlay {
     gap: 2px;
   }
   .oh-overlay .oh-summary {
