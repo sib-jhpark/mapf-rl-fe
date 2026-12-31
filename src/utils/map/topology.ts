@@ -746,12 +746,12 @@ export function getNodeTypeUiMeta(type: MapNodeType) {
       return {
         labelKo: "플레이스 스테이션",
         labelEn: "Place Station",
-        strokeColor: "#06B6D4", // Cyan
-        fillColor: "rgba(6, 182, 212, 0.15)",
-        glowColor: "rgba(6, 182, 212, 0.4)",
-        badgeBg: "bg-cyan-500/10 dark:bg-cyan-500/20",
-        badgeText: "text-cyan-600 dark:text-cyan-400",
-        badgeBorder: "border-cyan-500/30",
+        strokeColor: "#0071E3", // Blue
+        fillColor: "rgba(0, 113, 227, 0.15)",
+        glowColor: "rgba(0, 113, 227, 0.4)",
+        badgeBg: "bg-blue-500/10 dark:bg-blue-500/20",
+        badgeText: "text-blue-600 dark:text-blue-400",
+        badgeBorder: "border-blue-500/30",
       };
     case "chute":
       return {

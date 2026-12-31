@@ -36,6 +36,7 @@ import {
 } from "../../contracts/adapters/eventAdapter.ts";
 import { adaptArrivalAction } from "../../contracts/adapters/stationAdapter.ts";
 import { adaptRasterMap } from "../../contracts/adapters/mapAdapter.ts";
+import { isRobotModel } from "../../domain/robot/types.ts";
 
 export type ReconciliationAction =
   | {
@@ -330,7 +331,14 @@ function applyRobot(
   const existing = snapshot.robots.find(
     (robot) => robot.id === operation.entityId,
   );
-  const robot = projectRobot(snapshot, existing, operation, event.occurredAt);
+  let robot = projectRobot(snapshot, existing, operation, event.occurredAt);
+  // A new robot's telemetry can arrive before its durable registration metadata.
+  // Keep its newer pose and accept the model only from the Core operations stream.
+  if (isRobotModel(operation.data.robotModel)) {
+    const latest = robot ?? existing;
+    if (latest && !latest.robotModel)
+      robot = { ...latest, robotModel: operation.data.robotModel };
+  }
   if (!robot) return snapshot;
   return {
     ...snapshot,
@@ -367,6 +375,7 @@ function projectRobot(
     return;
   return {
     id: operation.entityId,
+    robotModel: existing?.robotModel,
     contentDigestSha256: operation.contentDigestSha256,
     stateVersion: operation.entityVersion,
     simulationTimeMs: payload.simulationTimeMs,
@@ -1152,7 +1161,11 @@ export function reconciliationReducer(
     };
   }
   if (action.type === "TRANSPORT_MODE_CHANGED") {
-    return { ...state, transportMode: action.transportMode };
+    if (state.transportMode === action.transportMode) return state;
+    return {
+      ...INITIAL_RECONCILIATION_STATE,
+      transportMode: action.transportMode,
+    };
   }
   if (action.type === "GAP_RECONCILIATION_REQUESTED") {
     return {

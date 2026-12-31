@@ -62,7 +62,7 @@ export const ObserverMinimap = memo(function ObserverMinimap({
   function marker(i: number) {
     const { x, y } = points[i];
     const r = robots[i];
-    const selected = i === focused;
+    const selected = !frame.noSelection && i === focused;
     const unit = center?.handling[i];
     const angle = yawToScreenRotationDegrees(
       unit?.travelYaw ?? r.yawRadians ?? labYaw(r.heading),
@@ -270,15 +270,17 @@ export const ObserverMinimap = memo(function ObserverMinimap({
           </g>
         );
       })}
-      <g transform={`translate(${goal.x} ${goal.y}) scale(${scale})`}>
-        <path
-          d="M0 -.72L.72 0L0 .72L-.72 0Z"
-          fill="var(--gold)"
-          stroke="var(--base)"
-          strokeWidth=".15"
-        />
-        <circle r=".13" fill="var(--card)" />
-      </g>
+      {!frame.noSelection && (
+        <g transform={`translate(${goal.x} ${goal.y}) scale(${scale})`}>
+          <path
+            d="M0 -.72L.72 0L0 .72L-.72 0Z"
+            fill="var(--gold)"
+            stroke="var(--base)"
+            strokeWidth=".15"
+          />
+          <circle r=".13" fill="var(--card)" />
+        </g>
+      )}
       {robots.map((_, i) => (i === focused ? null : marker(i)))}
       {marker(focused)}
     </svg>

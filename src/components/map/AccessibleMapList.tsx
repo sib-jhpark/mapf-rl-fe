@@ -25,13 +25,6 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 
-export interface AccessibleMapListProps {
-  viewMode?: "canvas" | "graph" | "accessible";
-  onToggleViewMode?: (mode: "canvas" | "graph" | "accessible") => void;
-  headerLeft?: React.ReactNode;
-  headerRight?: React.ReactNode;
-}
-
 export type TableTab = "robots" | "nodes" | "edges";
 export type SortDirection = "asc" | "desc";
 
@@ -120,12 +113,7 @@ function SortableHeader<T extends string>({
   );
 }
 
-export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
-  viewMode = "accessible",
-  onToggleViewMode,
-  headerLeft,
-  headerRight,
-}) => {
+export const AccessibleMapList = () => {
   const { t, language } = useAppConfig();
   const {
     snapshot,
@@ -412,17 +400,9 @@ export const AccessibleMapList: React.FC<AccessibleMapListProps> = ({
   }, [topology, searchQuery, edgeSortKey, edgeSortDir]);
 
   return (
-    <section
-      aria-labelledby="a11y-table-heading"
-      className="apple-card h-full min-h-[400px] overflow-hidden flex flex-col transition-colors duration-300 select-none"
-    >
+    <section aria-label={t("mapAccessibleView")} className="ops-view">
       {/* 1. Top Glassmorphic Controls Toolbar */}
-      <MapCanvasHeader
-        viewMode={viewMode}
-        onToggleViewMode={onToggleViewMode}
-        headerLeft={headerLeft}
-        headerRight={headerRight}
-      >
+      <MapCanvasHeader>
         {/* Table Entity Tabs */}
         <div className="inline-flex bg-[#F2F4F6] dark:bg-[#252528] p-1 rounded-2xl border border-black/[0.04] dark:border-white/[0.06] items-center gap-0.5 text-xs">
           <button

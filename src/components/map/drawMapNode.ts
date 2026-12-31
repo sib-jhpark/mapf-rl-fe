@@ -11,7 +11,7 @@ const paths: Partial<Record<keyof typeof glyphs, Path2D>> = {};
 
 const colors = {
   pick: ["#F59E0B", "#FBBF24", "#B45309"],
-  place: ["#06B6D4", "#22D3EE", "#0E7490"],
+  place: ["#0071E3", "#66ADFF", "#155DA8"],
   chute: ["#10B981", "#34D399", "#047857"],
   charger: ["#F59E0B", "#FBBF24", "#B45309"],
   buffer: ["#8B5CF6", "#A78BFA", "#7C3AED"],
@@ -40,8 +40,8 @@ export function drawMapNode(
     const mobile = type === "mobileRack";
     const edge = mobile
       ? isDark
-        ? "#5eead4"
-        : "#0f766e"
+        ? "#d6b78d"
+        : "#885c35"
       : isDark
         ? "#93c5fd"
         : "#1d4ed8";

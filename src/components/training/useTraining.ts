@@ -47,11 +47,15 @@ export function useTraining() {
         if (!lifetime.signal.aborted) timer = window.setTimeout(poll, delay);
       }
     }
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden || reading) return;
-      window.clearTimeout(timer);
-      void poll();
-    }, { signal: lifetime.signal });
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden || reading) return;
+        window.clearTimeout(timer);
+        void poll();
+      },
+      { signal: lifetime.signal },
+    );
     void poll();
     return () => {
       lifetime.abort();

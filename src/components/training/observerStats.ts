@@ -14,6 +14,8 @@ import {
 } from "./centerDemo.ts";
 
 export interface ObserverRow {
+  robotModel?: import("../../domain/robot/types.ts").RobotModel;
+  motion?: import("../map/robotMotion.ts").Reading;
   slot: number;
   jobs: number;
   kind: 0 | 1 | 2 | 3 | 4;
@@ -33,8 +35,7 @@ export interface ObserverRow {
   yaw: number;
 }
 
-// The displayed speed is a measurement over one recorded interval. Live
-// polling can skip ticks and never supplies this value.
+// A recorded interval uses simulation time regardless of playback speed.
 export function replaySpeed(clip: Trajectory, tick: number, slot: number) {
   const i = Math.floor(tick);
   if (i < 0 || i >= clip.periodTicks) return;
@@ -77,6 +78,7 @@ export function observerStats(
   const rows = frame.robots.map(
     (robot, slot): ObserverRow => ({
       slot,
+      ...(robot.robotModel && { robotModel: robot.robotModel }),
       jobs: preview
         ? (schedule?.[slot]?.reduce(
             (n, tick) => n + Number(tick <= frame.tick),

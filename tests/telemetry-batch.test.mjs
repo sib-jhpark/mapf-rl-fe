@@ -44,11 +44,10 @@ test("a mixed flush preserves fleet order, stop indications and durable state", 
   ];
   const updated = flush(state, entries);
   const { robots } = updated.snapshot;
-  assert.deepEqual(robots.map((r) => r.id), [
-    ...original.map((r) => r.id),
-    "new-B",
-    "new-A",
-  ]);
+  assert.deepEqual(
+    robots.map((r) => r.id),
+    [...original.map((r) => r.id), "new-B", "new-A"],
+  );
   assert.equal(robots[0].safety, "EMERGENCY_STOP");
   assert.equal(robots[2].safety, "CONTROLLED_STOP");
   assert.equal(robots.at(-2).safety, "FAULT");

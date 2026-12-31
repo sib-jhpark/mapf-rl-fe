@@ -6,6 +6,8 @@ import {
   getNodeTypeUiMeta,
 } from "../src/utils/map/topology.ts";
 import { CANONICAL_MAP_FIXTURE } from "../src/contracts/fixtures/canonical.ts";
+import { MEGA_WAREHOUSE_MAP_FIXTURE } from "../src/contracts/fixtures/largeWarehouseMap.ts";
+import coreMegaMap from "../src/contracts/fixtures/warehouse-mega-map.json" with { type: "json" };
 import { adaptRasterMap } from "../src/contracts/adapters/mapAdapter.ts";
 
 test("classifyNodeType correctly classifies specialized warehouse nodes", () => {
@@ -176,17 +178,22 @@ test("getNodeTypeUiMeta returns appropriate metadata for all node types", () => 
   }
 });
 
-test("deriveMapTopology correctly builds graph for 64x40 Mega Warehouse map", async () => {
-  const { MEGA_WAREHOUSE_MAP_FIXTURE } = await import(
-    "../src/contracts/fixtures/largeWarehouseMap.ts"
-  );
-  const topology = deriveMapTopology(MEGA_WAREHOUSE_MAP_FIXTURE);
+test("Mega Warehouse fixture matches the Core raster geometry and obstacles", () => {
+  const map = MEGA_WAREHOUSE_MAP_FIXTURE;
+  assert.equal(map.widthCells, coreMegaMap.widthCells);
+  assert.equal(map.heightCells, coreMegaMap.heightCells);
+  assert.equal(map.resolutionMeters, coreMegaMap.resolutionMeters);
+  assert.deepEqual(map.origin, coreMegaMap.origin);
+  assert.deepEqual(map.cells, coreMegaMap.cells);
+});
 
-  assert.equal(
-    topology.nodes.length,
-    64 * 40,
-    "Should have 2560 nodes in 64x40 grid",
-  );
+test("deriveMapTopology builds one node per Mega Warehouse cell", () => {
+  const topology = deriveMapTopology(MEGA_WAREHOUSE_MAP_FIXTURE);
+  const { widthCells, heightCells } = coreMegaMap;
+  assert.equal(topology.nodes.length, widthCells * heightCells);
+  const last = topology.nodeMap.get(widthCells * heightCells - 1);
+  assert.equal(last.column, widthCells - 1);
+  assert.equal(last.row, heightCells - 1);
   assert.ok(topology.edges.length > 0, "Should have generated edges");
 
   // Check pillars: 5 columns x 4 rows = 20 structural pillars

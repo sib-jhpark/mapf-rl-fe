@@ -1,14 +1,20 @@
-import { viewMemory } from "../map/viewMemory.ts";
-import { trainingBounds } from "../map/geometry.ts";
-import { planNodeAt } from "../map/planNode.ts";
+import {
+  experimentSamples,
+  replayReading,
+  type Reading,
+  type FrameSamples,
+} from "./robotMotion.ts";
+import { viewMemory } from "./viewMemory.ts";
+import { trainingBounds } from "./geometry.ts";
+import { planNodeAt } from "./planNode.ts";
 import { Info } from "lucide-react";
-import type { experimentViews } from "./experimentMap.ts";
-import { fulfillmentPreview } from "./fulfillmentDemo.ts";
-import { facilityLayout } from "../map/facilityLayout.ts";
+import type { experimentViews } from "../training/experimentMap.ts";
+import { fulfillmentPreview } from "../training/fulfillmentDemo.ts";
+import { facilityLayout } from "./facilityLayout.ts";
 import { starts } from "../../domain/map/fulfillment.ts";
-import { drawPlanSample } from "./centerPaint.ts";
-import { MapGuide } from "../map/MapGuide.tsx";
-import type { FacilitySymbol } from "../map/drawMapNode.ts";
+import { drawPlanSample } from "../training/centerPaint.ts";
+import { MapGuide } from "./MapGuide.tsx";
+import type { FacilitySymbol } from "./drawMapNode.ts";
 import {
   useCallback,
   useEffect,
@@ -18,7 +24,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Quality } from "./quality.ts";
+import type { Quality } from "../training/quality.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import {
   adaptTrajectory,
@@ -33,31 +39,48 @@ import {
   nextFrameTime,
   poseAt,
   type Display,
-} from "./playback.ts";
-import { openPlan } from "../map/mapPlan.ts";
-import { PlanNodeInspector } from "./PlanNodeInspector.tsx";
-import type { PlanNode } from "../map/planNode.ts";
-import { sceneFactory, trainingViewport } from "../map/mapViewport.ts";
-import { distributionPreview } from "./centerDemo.ts";
-import { centerCount, centerZones } from "./centerLayout.ts";
+} from "../training/playback.ts";
+import { openPlan } from "./mapPlan.ts";
+import { PlanNodeInspector } from "../training/PlanNodeInspector.tsx";
+import type { PlanNode } from "./planNode.ts";
+import { sceneFactory, trainingViewport } from "./mapViewport.ts";
+import { distributionPreview } from "../training/centerDemo.ts";
+import { centerCount, centerZones } from "../training/centerLayout.ts";
 import {
   LivePlayback,
   livePacket,
   needsLiveDraw,
   sameScene,
   type LiveView,
-} from "./livePlayback.ts";
+} from "../training/livePlayback.ts";
 
-import { ObserverHud } from "./ObserverHud.tsx";
+import { ObserverHud } from "../training/ObserverHud.tsx";
 
 type Source = "fulfillment" | "preview" | "live" | "replay";
-export type View = "2D" | "control" | "3D";
+type InspectionView = "graph" | "list";
+export type View = "2D" | "control" | "3D" | InspectionView;
+import type { MapSnapshot, FleetMetrics } from "./mapSnapshot.ts";
 type Props = {
+  operations?: {
+    graph: ReactNode;
+    list: ReactNode;
+    frame: MapSnapshot;
+    metrics: FleetMetrics;
+    readings: Reading[];
+    robot?: import("../../domain/robot/types.ts").Robot;
+    slot: number;
+    sidebar: import("../training/PlanControls.tsx").OperationalRail;
+    confirmation: ReactNode;
+    inspect(id?: number): void;
+    select(slot: number): void;
+  };
   experiment?: {
     name: string;
     status: string;
     views: ReturnType<typeof experimentViews>;
     clip?: Trajectory;
+    maximum?: number;
+    phaseKey?: string;
   };
   progress?: TrainingProgress | null;
   wantMotion?: { current: boolean };
@@ -77,7 +100,8 @@ async function preview(signal: AbortSignal) {
   return distributionPreview(adaptTrajectory(await response.json(), "preview"));
 }
 
-export function TrainingMap({
+export function MapViewport({
+  operations,
   experiment,
   progress,
   wantMotion,
@@ -105,6 +129,7 @@ export function TrainingMap({
   const has2D = experiment?.views.classic ?? source !== "fulfillment";
   const has3D = experiment?.views.spatial ?? source !== "fulfillment";
   const [spatial, setSpatial] = useState(false);
+  const [inspectionView, setInspectionView] = useState<InspectionView>();
   const [control, setControl] = useState(true);
   const [layers, setLayers] = useState({
     labels: true,
@@ -124,7 +149,13 @@ export function TrainingMap({
   const counts = useRef({ drawn: 0, received: 0 });
   const [hovered, setHovered] = useState<FacilitySymbol>();
   const [node, setNode] = useState<PlanNode>();
-  const [selected, setSelected] = useState(0);
+  const [localSlot, setSelected] = useState(0);
+  const selected = operations ? Math.max(operations.slot, 0) : localSlot;
+  const operational = useRef(operations);
+  useLayoutEffect(() => {
+    operational.current = operations;
+  });
+  const liveFrame = operations?.frame;
   const [follow, setFollow] = useState(false);
   const [cap, setCap] = useState(30);
   const [speed, setSpeed] = useState(1);
@@ -142,21 +173,33 @@ export function TrainingMap({
   const playing = source !== "live";
   const packet = useMemo(
     () =>
-      playing || frozen ? null : livePacket(runId, progress, context, live),
-    [playing, frozen, runId, progress, context, live],
+      playing || frozen
+        ? null
+        : livePacket(
+            experiment?.phaseKey
+              ? JSON.stringify([runId, experiment.phaseKey])
+              : runId,
+            progress,
+            context,
+            live,
+          ),
+    [playing, frozen, runId, experiment?.phaseKey, progress, context, live],
   );
   const shown =
     frozen ??
     (packet && hudView && sameScene(packet, hudView.packet)
       ? hudView
       : undefined);
-  const current = playing ? sample : (shown?.frame ?? packet?.frame);
+  const current =
+    liveFrame ?? (playing ? sample : (shown?.frame ?? packet?.frame));
   const facilities = current && facilityLayout(current.free);
   const slot = current?.robots[selected] ? selected : 0;
   const savedView = current && viewMemory(current.free);
   useEffect(() => {
     if (!current || !savedView) return;
-    if (has3D && savedView.spatial) setSpatial(true);
+    setSpatial(has3D && !!savedView.spatial);
+    if (savedView.layers) setLayers(savedView.layers);
+    setControl(!has2D || (savedView.control ?? true));
     if (savedView.node !== undefined) {
       const b = trainingBounds(current.free),
         id = savedView.node;
@@ -168,9 +211,24 @@ export function TrainingMap({
       );
     }
   }, [savedView]);
+  useEffect(() => {
+    if (!savedView) return;
+    savedView.layers = layers;
+    savedView.control = control;
+  }, [layers, control, savedView]);
+  useLayoutEffect(() => {
+    if (!has3D && spatial) setSpatial(false);
+    if (operations?.slot === -1 && follow) {
+      setFollow(false);
+      setLow(false);
+    }
+  }, [has3D, spatial, operations?.slot, follow]);
   function inspectNode(n?: PlanNode) {
+    operational.current?.inspect(n?.id);
     const f =
-      settings.current.clip?.free ?? settings.current.packet?.frame.free;
+      operational.current?.frame.free ??
+      settings.current.clip?.free ??
+      settings.current.packet?.frame.free;
     const v = f && viewMemory(f);
     if (v) v.node = n?.id;
     setNode(n);
@@ -261,6 +319,7 @@ export function TrainingMap({
   );
   const settings = useRef({
     camera,
+    liveFrame,
     clip,
     speed,
     selected,
@@ -295,6 +354,7 @@ export function TrainingMap({
     }
     settings.current = {
       camera,
+      liveFrame,
       clip,
       speed,
       selected: switched ? 0 : selected,
@@ -320,6 +380,7 @@ export function TrainingMap({
     wake.current?.();
   }, [
     camera,
+    liveFrame,
     clip,
     speed,
     selected,
@@ -339,7 +400,14 @@ export function TrainingMap({
 
   const selectRobot = useCallback((i: number, track = true) => {
     setNode(undefined);
-    setSelected(i);
+    if (operational.current) {
+      operational.current.select(i);
+      if (!track || operational.current.slot === i) {
+        setFollow(false);
+        setLow(false);
+        return;
+      }
+    } else setSelected(i);
     if (track) {
       setFollow(true);
       setLow(true);
@@ -347,6 +415,7 @@ export function TrainingMap({
   }, []);
 
   useEffect(() => {
+    if (inspectionView) return;
     const el = planCanvas.current!;
     const host = sceneHost.current!;
     const lifetime = new AbortController();
@@ -458,17 +527,19 @@ export function TrainingMap({
         ? !paused
         : !!(packet && viewNow && needsLiveDraw(viewNow, packet));
       last = moving ? time : 0;
-      const pose = clip ? poseAt(clip, elapsed.current) : viewNow?.frame;
+      const pose =
+        settings.current.liveFrame ??
+        (clip ? poseAt(clip, elapsed.current) : viewNow?.frame);
       if (!pose) {
         refresh.current = false;
         return;
       }
       const { camera } = settings.current;
       const view = viewport.draw(
-        camera.spatial,
+        camera.spatial && !!pose.robots.length,
         pose,
         pose.robots[selected] ? selected : 0,
-        follow,
+        follow && !!pose.robots[selected] && !pose.noSelection,
         {
           ...camera,
           plan: { ...camera.plan, motion: viewNow?.packet.motion },
@@ -505,7 +576,7 @@ export function TrainingMap({
       }
       refresh.current = false;
       if (moving) requestDraw();
-      if (moving && clip) {
+      if ((moving && clip) || settings.current.liveFrame) {
         if (!windowStart) {
           windowStart = time;
           draws = 0;
@@ -529,7 +600,7 @@ export function TrainingMap({
       viewport.release();
       display.current = undefined;
     };
-  }, [playback, wantMotion, selectRobot]);
+  }, [playback, wantMotion, selectRobot, inspectionView]);
 
   function seek(tick: number) {
     if (!clip) return;
@@ -594,6 +665,28 @@ export function TrainingMap({
             ? "마지막 표본"
             : "Last sample";
   const shownPacket = shown?.packet ?? packet;
+  const previousSamples = useRef<FrameSamples>();
+  const samples = useMemo(
+    () =>
+      !operations && !clip && shownPacket && current
+        ? experimentSamples(shownPacket, current.tick, previousSamples.current)
+        : undefined,
+    [shownPacket, current, clip, operations],
+  );
+  useLayoutEffect(() => {
+    previousSamples.current = samples;
+  }, [samples]);
+  const readings = useMemo(
+    () =>
+      operations?.readings ??
+      current?.robots.map((_, slot) => ({
+        ...(clip
+          ? replayReading(clip, current.tick, slot)
+          : samples?.points[slot]),
+        maximum: experiment?.maximum,
+      })),
+    [operations?.readings, current, clip, samples, experiment?.maximum],
+  );
   const placeholder = (
     <div
       role={error ? "alert" : "status"}
@@ -624,6 +717,16 @@ export function TrainingMap({
     setFps(0);
   }
   function changeView(view: View) {
+    if (view === "graph" || view === "list") {
+      if (!operations) return;
+      setInspectionView(view);
+      setViewNotice(undefined);
+      setHovered(undefined);
+      setFollow(false);
+      setLow(false);
+      if (node) inspectNode(undefined);
+      return;
+    }
     if (view !== "control") {
       if (view === "2D" ? !has2D : !has3D) {
         setViewNotice({ kind: view });
@@ -634,8 +737,9 @@ export function TrainingMap({
         return;
       }
     }
+    setInspectionView(undefined);
     setHovered(undefined);
-    if (view !== "control") setNode(undefined);
+    if (view !== "control" && node) inspectNode(undefined);
     if (view !== "3D") setControl(view === "control");
     if (savedView) savedView.spatial = view === "3D";
     setSpatial(view === "3D");
@@ -643,6 +747,8 @@ export function TrainingMap({
   }
   return (
     <ObserverHud
+      operations={operations}
+      readings={readings}
       ko={ko}
       mapName={
         experiment?.name ??
@@ -658,7 +764,7 @@ export function TrainingMap({
       clip={clip}
       slot={slot}
       has3D={has3D}
-      mode={spatial ? "3D" : control ? "control" : "2D"}
+      mode={inspectionView ?? (spatial ? "3D" : control ? "control" : "2D")}
       plan={{
         layers,
         zoom,
@@ -668,7 +774,7 @@ export function TrainingMap({
       overlay={overlay}
       toggleOverlay={() => setOverlay((v) => !v)}
       clean={clean}
-      dismissNode={node ? () => setNode(undefined) : undefined}
+      dismissNode={node ? () => inspectNode(undefined) : undefined}
       setClean={(clean) => {
         if (clean) setNode(undefined);
         setClean(clean);
@@ -703,61 +809,74 @@ export function TrainingMap({
       source={sourceName}
       context={!playing ? (shownPacket?.context ?? context) : sourceName}
       surface={
-        <>
-          <div className="amr-viewport" data-spatial={backend !== "2D"}>
-            <canvas
-              ref={planCanvas}
-              tabIndex={
-                control && !spatial && !clean && current ? 0 : undefined
-              }
-              aria-description={
-                control && !spatial && !clean
-                  ? ko
-                    ? "Enter로 중앙 노드 선택, 방향키로 이동, Esc로 닫기"
-                    : "Enter selects the centre node. Use arrows to move and Escape to close."
-                  : undefined
-              }
-              aria-label={ko ? "AMR 시뮬레이션" : "AMR simulation"}
-            />
-            <div
-              ref={sceneHost}
-              aria-hidden={!spatial}
-              className="amr-spatial"
-              role="img"
-              aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
-            />
-            {current &&
-              facilities &&
-              (control || facilities.profile === "center") &&
-              !spatial &&
-              backend === "2D" &&
-              !clean && (
-                <MapGuide
-                  facilities={control ? facilities.legend : undefined}
-                  drawSample={control ? undefined : drawPlanSample}
-                  hovered={node || follow ? undefined : hovered}
+        inspectionView && operations ? (
+          operations[inspectionView]
+        ) : (
+          <>
+            <div className="amr-viewport" data-spatial={backend !== "2D"}>
+              <canvas
+                ref={planCanvas}
+                tabIndex={
+                  control && !spatial && !clean && current ? 0 : undefined
+                }
+                aria-description={
+                  control && !spatial && !clean
+                    ? ko
+                      ? "Enter로 중앙 노드 선택, 방향키로 이동, Esc로 닫기"
+                      : "Enter selects the centre node. Use arrows to move and Escape to close."
+                    : undefined
+                }
+                aria-label={
+                  operations
+                    ? ko
+                      ? "실시간 운영 맵"
+                      : "Live map"
+                    : ko
+                      ? "AMR 시뮬레이션"
+                      : "AMR simulation"
+                }
+              />
+              <div
+                ref={sceneHost}
+                aria-hidden={!spatial}
+                className="amr-spatial"
+                role="img"
+                aria-label={ko ? "3D AMR 시뮬레이션" : "3D AMR simulation"}
+              />
+              {current &&
+                facilities &&
+                (control || facilities.profile === "center") &&
+                !spatial &&
+                backend === "2D" &&
+                !clean && (
+                  <MapGuide
+                    facilities={control ? facilities.legend : undefined}
+                    drawSample={control ? undefined : drawPlanSample}
+                    hovered={node || follow ? undefined : hovered}
+                  />
+                )}
+              {node && current && control && !spatial && !clean && (
+                <PlanNodeInspector
+                  key={node.id}
+                  node={node}
+                  frame={current}
+                  ko={ko}
+                  close={() => {
+                    inspectNode(undefined);
+                    planCanvas.current?.focus({ preventScroll: true });
+                  }}
                 />
               )}
-            {node && current && control && !spatial && !clean && (
-              <PlanNodeInspector
-                key={node.id}
-                node={node}
-                frame={current}
-                ko={ko}
-                close={() => {
-                  setNode(undefined);
-                  planCanvas.current?.focus({ preventScroll: true });
-                }}
-              />
-            )}
-          </div>
-          {!current && placeholder}
-          {current && spatial && backend === "2D" && (
-            <div role="status" className="oh-loading">
-              {ko ? "3D 준비 중…" : "Preparing 3D…"}
             </div>
-          )}
-        </>
+            {operations?.confirmation}
+            {!current && placeholder}
+            {current && spatial && backend === "2D" && (
+              <div role="status" className="oh-loading">
+                {ko ? "3D 준비 중…" : "Preparing 3D…"}
+              </div>
+            )}
+          </>
+        )
       }
       notice={
         viewNotice && (
@@ -795,6 +914,10 @@ export function TrainingMap({
       }
       select={selectRobot}
       toggleFollow={() => {
+        if (operations?.slot === -1) {
+          if (operations.frame.robots.length) selectRobot(0);
+          return;
+        }
         setNode(undefined);
         setFollow(!follow);
         setLow(!follow);

@@ -191,8 +191,9 @@ export function paintEdges(
       ctx.moveTo(0.14, -0.14);
       ctx.lineTo(-0.14, 0.14);
     } else {
-      ctx.moveTo(-0.39, 0);
-      ctx.lineTo(0.39, 0);
+      const half = mode === 3 || options.all ? 0.39 : 0.19;
+      ctx.moveTo(-half, 0);
+      ctx.lineTo(half, 0);
       if (mode !== 3 && options.arrows !== false) {
         ctx.moveTo(-0.09, -0.17);
         ctx.lineTo(0.12, 0);

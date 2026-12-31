@@ -1,6 +1,18 @@
 /**
  * Typed domain models for Robot state and telemetry.
  */
+import type { CreateRobotRequest } from "../../contracts/provisioning.generated.ts";
+
+export type RobotModel = NonNullable<CreateRobotRequest["robotModel"]>;
+export const robotModels = ["lift", "roller", "stacker"] as const;
+export const fulfillmentModels = ["P", "M", "G"] as const;
+export const allRobotModels: readonly RobotModel[] = [
+  ...robotModels,
+  ...fulfillmentModels,
+];
+export function isRobotModel(value: unknown): value is RobotModel {
+  return allRobotModels.some((model) => model === value);
+}
 
 export type RobotOperationalState =
   | "IDLE"
@@ -35,6 +47,7 @@ export interface ActiveController {
 }
 
 export interface Robot {
+  robotModel?: RobotModel;
   trafficWait?: import("../../contracts/provisioning.generated.ts").TrafficWait;
   id: string;
   contentDigestSha256?: string;

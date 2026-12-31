@@ -9,8 +9,13 @@ import {
 // so the server's counterclockwise yaw is already the correct Y rotation.
 export function scenePosition(map: MapDimensions, point: Point2D) {
   return {
-    x: point.x - map.origin.xMeters - (map.widthCells * map.resolutionMeters) / 2,
-    z: (map.heightCells * map.resolutionMeters) / 2 - (point.y - map.origin.yMeters),
+    x:
+      point.x -
+      map.origin.xMeters -
+      (map.widthCells * map.resolutionMeters) / 2,
+    z:
+      (map.heightCells * map.resolutionMeters) / 2 -
+      (point.y - map.origin.yMeters),
   };
 }
 
@@ -26,7 +31,11 @@ export function shortestTurn(from: number, to: number) {
 }
 
 export function isOutdated(robot: Robot, streamCurrent: boolean) {
-  return !streamCurrent || robot.freshness !== "CURRENT" || robot.connectivity !== "CONNECTED";
+  return (
+    !streamCurrent ||
+    robot.freshness !== "CURRENT" ||
+    robot.connectivity !== "CONNECTED"
+  );
 }
 
 // Blend between two confirmed samples only. Never coast past the latest
@@ -42,10 +51,15 @@ export function blendDuration(previous: Robot, next: Robot, cellSize: number) {
     previous.currentOrderId !== next.currentOrderId ||
     previous.orderUpdateId !== next.orderUpdateId ||
     next.stateVersion <= previous.stateVersion ||
-    dt <= 0 || dt > 500 ||
-    isOutdated(previous, true) || isOutdated(next, true) ||
-    next.safety !== "NORMAL" || next.operationalState !== "EXECUTING" ||
-    Math.min(dx, dy) > 0.001 || Math.max(dx, dy) > cellSize
-  ) return 0;
+    dt <= 0 ||
+    dt > 500 ||
+    isOutdated(previous, true) ||
+    isOutdated(next, true) ||
+    next.safety !== "NORMAL" ||
+    next.operationalState !== "EXECUTING" ||
+    Math.min(dx, dy) > 0.001 ||
+    Math.max(dx, dy) > cellSize
+  )
+    return 0;
   return Math.min(dt, 160);
 }

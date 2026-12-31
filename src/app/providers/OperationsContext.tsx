@@ -5,6 +5,7 @@ import React, {
   useContext,
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
   useRef,
@@ -62,7 +63,6 @@ import {
 } from "../../state/reconciliation/reducer.ts";
 import { BoundedEventBuffer } from "../../state/reconciliation/boundedBuffer.ts";
 import { CoreWsClient } from "../../services/websocket/client.ts";
-import { PollingFallbackManager } from "../../services/websocket/pollingFallback.ts";
 import {
   MockStreamEngine,
   MockScenario,
@@ -94,6 +94,7 @@ export interface NodeCommand {
 }
 export interface OperationsContextType {
   edgeRules?: Edge[];
+  catalogRows?: string[];
   clickNode: (nodeId: number) => Promise<void>;
   nodeConfirmation: { robotId: string; nodeId: number } | null;
   confirmNodeCommand: () => Promise<void>;
@@ -240,15 +241,14 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   // Fleet settings
-  const [fleetScale, setFleetScaleState] = useState<FleetScale>(4);
+  const [fleetScale, setFleetScale] = useState<FleetScale>(4);
   const [isSimulatingMotion, setIsSimulatingMotion] = useState<boolean>(true);
 
   // Transports & simulation modes
-  const [transportMode, setTransportModeState] =
-    useState<StreamTransportMode>("LIVE_WEBSOCKET");
+  const transportMode = durableState.transportMode;
   const [mockScenario, setMockScenarioState] =
     useState<MockScenario>("nominal_10hz");
-  const [fixtureMode, setFixtureModeState] = useState<FixtureMode>("current");
+  const [fixtureMode, setFixtureMode] = useState<FixtureMode>("current");
 
   // Bounded buffer for incoming events while snapshot is loading
   const boundedBufferRef = useRef<BoundedEventBuffer>(
@@ -261,7 +261,6 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
 
   // Service singletons
   const wsClientRef = useRef<CoreWsClient | null>(null);
-  const pollingManagerRef = useRef<PollingFallbackManager | null>(null);
   const mockEngineRef = useRef<MockStreamEngine>(new MockStreamEngine());
 
   // Subscribe to Mutation Manager
@@ -275,11 +274,13 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
   const { state: liveState } = useLiveMapControl();
   const liveId = liveState?.activeMapId,
     generation = liveState?.generation;
+  const [catalogRows, setCatalogRows] = useState<string[]>();
   const [rules, setRules] = useState<Edge[]>();
   useEffect(() => {
     if (!liveId) return;
     let stopped = false;
     setRules(undefined);
+    setCatalogRows(undefined);
     void defaultApiClient
       .liveEdges()
       .then((data) => {
@@ -287,6 +288,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         const edges = data.history.at(-1)?.edges ?? [];
         setRules(edges);
+        if (liveState?.activeRevision) setCatalogRows(data.rows);
       })
       .catch(() => {
         /* Older local servers do not expose the editor. */
@@ -327,19 +329,32 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
     eventBatchQueueRef.current.push(event);
   }, []);
 
-  const inFlightSnapshotRef = useRef(false);
+  const loadSnapshotRef = useRef<((forced?: boolean) => Promise<void>) | null>(
+    null,
+  );
+  const inFlightSnapshotRef = useRef<AbortController | null>(null);
   const lastSnapshotLoadedAtRef = useRef<number>(0);
 
   /**
    * Loads an authoritative REST snapshot from Core or Canonical Fixture.
    */
   const loadSnapshot = useCallback(
-    async (forced: boolean = false) => {
+    async function loadSnapshot(forced: boolean = false) {
+      // A completed mutation may still hold the previous transport's callback.
+      if (loadSnapshotRef.current !== loadSnapshot) return;
       const now = Date.now();
-      if (inFlightSnapshotRef.current) return;
+      if (inFlightSnapshotRef.current) {
+        if (!forced) return;
+        inFlightSnapshotRef.current.abort();
+      }
       if (!forced && now - lastSnapshotLoadedAtRef.current < 500) return;
-      inFlightSnapshotRef.current = true;
-      setLoading(true);
+      const controller = new AbortController();
+      inFlightSnapshotRef.current = controller;
+      if (
+        transportMode !== "POLLING_FALLBACK" ||
+        !lastSnapshotLoadedAtRef.current
+      )
+        setLoading(true);
       setError(null);
 
       try {
@@ -352,8 +367,8 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
 
           if (fixtureMode === "error") {
             const prob = normalizeProblem(CANONICAL_PROBLEM_FIXTURE);
+            dispatch({ type: "SNAPSHOT_LOAD_FAILED" });
             setError(prob);
-            setLoading(false);
             return;
           } else if (fixtureMode === "stale") {
             snapshotData = adaptOperationsSnapshot(
@@ -391,7 +406,13 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         } else {
           // Live REST fetch
-          const raw = await defaultApiClient.fetchOperationsSnapshot();
+          const raw = await defaultApiClient.fetchOperationsSnapshot({
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(10000),
+            ]),
+          });
+          if (controller.signal.aborted) return;
           snapshotData = adaptOperationsSnapshot(raw);
         }
 
@@ -412,11 +433,13 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
         });
 
         // Reconcile any in-flight/uncertain mutations against fresh snapshot
-        globalMutationManager.reconcileWithSnapshot(snapshotData);
+        if (transportMode !== "FIXTURE_STREAM")
+          globalMutationManager.reconcileWithSnapshot(snapshotData);
 
         lastSnapshotLoadedAtRef.current = Date.now();
         setLastFetchedAt(new Date());
       } catch (err: unknown) {
+        if (controller.signal.aborted) return;
         dispatch({ type: "SNAPSHOT_LOAD_FAILED" });
         if (err instanceof ProblemError) {
           setError(err.problem);
@@ -424,8 +447,10 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           setError(normalizeProblem(err));
         }
       } finally {
-        inFlightSnapshotRef.current = false;
-        setLoading(false);
+        if (inFlightSnapshotRef.current === controller) {
+          inFlightSnapshotRef.current = null;
+          setLoading(false);
+        }
       }
     },
     [transportMode, fixtureMode, fleetScale],
@@ -435,10 +460,26 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
     await loadSnapshot(true);
   }, [loadSnapshot]);
 
-  // Initial Snapshot load
-  useEffect(() => {
-    loadSnapshot();
+  useLayoutEffect(() => {
+    loadSnapshotRef.current = loadSnapshot;
+    lastSnapshotLoadedAtRef.current = 0;
+    eventBatchQueueRef.current = [];
+    boundedBufferRef.current.clear();
+    setLastFetchedAt(null);
+    return () => {
+      loadSnapshotRef.current = null;
+      inFlightSnapshotRef.current?.abort();
+      inFlightSnapshotRef.current = null;
+    };
   }, [loadSnapshot]);
+
+  // Initial load, manual refresh and polling share one in-flight request.
+  useEffect(() => {
+    void loadSnapshot(true);
+    if (transportMode !== "POLLING_FALLBACK") return;
+    const timer = setInterval(() => void loadSnapshot(), 5000);
+    return () => clearInterval(timer);
+  }, [loadSnapshot, transportMode]);
 
   // Setup 10Hz batch flush timer
   useEffect(() => {
@@ -495,13 +536,6 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
     handleInboundEvent,
   ]);
 
-  // Keep loadSnapshot and handleInboundEvent stable across re-renders for network sockets
-  const loadSnapshotRef = useRef(loadSnapshot);
-  loadSnapshotRef.current = loadSnapshot;
-
-  const handleInboundEventRef = useRef(handleInboundEvent);
-  handleInboundEventRef.current = handleInboundEvent;
-
   // Setup WebSocket Client for LIVE_WEBSOCKET mode
   useEffect(() => {
     if (transportMode !== "LIVE_WEBSOCKET") {
@@ -514,13 +548,14 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const ws = new CoreWsClient({
       onConnected: () => {
-        loadSnapshotRef.current();
+        void loadSnapshotRef.current?.(true);
       },
       onMessage: (envelope) => {
         boundedBufferRef.current.push(envelope);
-        handleInboundEventRef.current(envelope);
+        handleInboundEvent(envelope);
       },
       onStateChange: (state) => {
+        if (wsClientRef.current !== ws) return;
         dispatch({ type: "CONNECTION_STATE_CHANGED", connectionState: state });
       },
       onError: (err) => {
@@ -534,51 +569,18 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
       onBatch: (reports) =>
         dispatch({ type: "TELEMETRY_BATCH_RECEIVED", reports }),
       onReady: () => {
-        void loadSnapshotRef.current();
+        void loadSnapshotRef.current?.();
       },
       onStale: () => dispatch({ type: "TELEMETRY_STALE" }),
     });
     void telemetry.start();
 
     return () => {
+      wsClientRef.current = null;
       telemetry.stop();
       ws.disconnect();
-      wsClientRef.current = null;
     };
-  }, [transportMode]);
-
-  // Setup 5s Polling Fallback for POLLING_FALLBACK mode
-  useEffect(() => {
-    if (transportMode !== "POLLING_FALLBACK") {
-      if (pollingManagerRef.current) {
-        pollingManagerRef.current.stop();
-        pollingManagerRef.current = null;
-      }
-      return;
-    }
-
-    const polling = new PollingFallbackManager({
-      intervalMs: 5000,
-      onSnapshot: (snap) => {
-        dispatch({ type: "SNAPSHOT_REPLACED", snapshot: snap });
-        globalMutationManager.reconcileWithSnapshot(snap);
-        setLastFetchedAt(new Date());
-      },
-      onError: (err) => {
-        dispatch({ type: "SNAPSHOT_LOAD_FAILED" });
-        setError(normalizeProblem(err));
-      },
-    });
-
-    pollingManagerRef.current = polling;
-    polling.start();
-    dispatch({ type: "CONNECTION_STATE_CHANGED", connectionState: "Current" });
-
-    return () => {
-      polling.stop();
-      pollingManagerRef.current = null;
-    };
-  }, [transportMode]);
+  }, [transportMode, handleInboundEvent]);
 
   // Auto-recovery trigger when Gap or Conflict is detected in live WS mode
   useEffect(() => {
@@ -588,7 +590,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
         reconState.diagnostics.lastDecision === "CONFLICT")
     ) {
       if (transportMode === "LIVE_WEBSOCKET") {
-        loadSnapshot();
+        void loadSnapshot(true);
       }
     }
   }, [
@@ -703,19 +705,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
         if (outcome.entityId) {
           setSelectedOrderId(outcome.entityId);
         }
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -759,19 +751,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: options?.timeoutMs || 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -784,6 +766,8 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
       taskId: string,
       options?: { forcedRequestId?: string },
     ): Promise<PendingMutation> => {
+      if (transportMode === "FIXTURE_STREAM")
+        throw new Error("큐 작업 취소는 Live에서 사용할 수 있습니다.");
       const existing = globalMutationManager
         .getAll()
         .find(
@@ -806,21 +790,13 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        )
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        else globalMutationManager.rejectMutation(mut.requestId, err);
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
       return globalMutationManager.get(mut.requestId)!;
     },
-    [loadSnapshot],
+    [transportMode, loadSnapshot],
   );
 
   const reassignOrder = useCallback(
@@ -860,19 +836,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: options?.timeoutMs || 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -915,19 +881,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: options?.timeoutMs || 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -968,19 +924,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: options?.timeoutMs || 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -1020,19 +966,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
           timeoutMs: options?.timeoutMs || 8000,
         });
         globalMutationManager.confirmMutation(mut.requestId, outcome);
-        await loadSnapshot();
+        await loadSnapshot(true);
       } catch (err: unknown) {
-        if (
-          err instanceof ProblemError &&
-          err.problem.code === "MUTATION_TIMEOUT_UNCERTAIN"
-        ) {
-          globalMutationManager.markUncertain(
-            mut.requestId,
-            err.problem.detail,
-          );
-        } else {
-          globalMutationManager.rejectMutation(mut.requestId, err);
-        }
+        globalMutationManager.handleFailure(mut.requestId, err);
       }
 
       return globalMutationManager.get(mut.requestId)!;
@@ -1046,6 +982,9 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!existing) {
         throw new Error(`Mutation ${requestId} not found for retry.`);
       }
+      if (existing.state !== "uncertain") return existing;
+      if (transportMode === "FIXTURE_STREAM")
+        throw new Error("기존 요청은 Live에서 재시도하세요.");
 
       if (existing.operation === "CREATE_ORDER") {
         return createOrder(existing.payload as unknown as CreateOrderInput, {
@@ -1077,6 +1016,7 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
       return existing;
     },
     [
+      transportMode,
       createOrder,
       cancelOrder,
       cancelQueueTask,
@@ -1090,35 +1030,27 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   // Set transport mode wrapper
-  const setTransportMode = useCallback((mode: StreamTransportMode) => {
-    setTransportModeState(mode);
-    dispatch({ type: "TRANSPORT_MODE_CHANGED", transportMode: mode });
-  }, []);
-
-  const setFleetScale = useCallback((scale: FleetScale) => {
-    eventBatchQueueRef.current = [];
-    boundedBufferRef.current.clear();
-    resetRobotMotionCache();
-    mockEngineRef.current.stop();
-    setFleetScaleState(scale);
-  }, []);
+  const setTransportMode = useCallback(
+    (mode: StreamTransportMode) => {
+      if (mode === transportMode) return;
+      setActionDialogTarget(null);
+      setNodeConfirmation(null);
+      setIsOrderModalOpen(false);
+      setSelectedOrderId(null);
+      setSelectedIncidentId(null);
+      setSelectedRobotId(null);
+      setSelectedNodeId(null);
+      resetRobotMotionCache();
+      dispatch({ type: "TRANSPORT_MODE_CHANGED", transportMode: mode });
+    },
+    [transportMode],
+  );
 
   const setMockScenario = useCallback((scen: MockScenario) => {
     eventBatchQueueRef.current = [];
     boundedBufferRef.current.clear();
     setMockScenarioState(scen);
     mockEngineRef.current.setScenario(scen);
-  }, []);
-
-  const setFixtureMode = useCallback((mode: FixtureMode) => {
-    eventBatchQueueRef.current = [];
-    boundedBufferRef.current.clear();
-    resetRobotMotionCache();
-    mockEngineRef.current.stop();
-    setFixtureModeState(mode);
-    if (mode === "error") {
-      setError(normalizeProblem(CANONICAL_PROBLEM_FIXTURE));
-    }
   }, []);
 
   const setUseFixture = useCallback(
@@ -1366,6 +1298,8 @@ export const OperationsProvider: React.FC<{ children: React.ReactNode }> = ({
         robotPlacementClick,
         selectedNode,
         topology,
+        catalogRows:
+          transportMode === "FIXTURE_STREAM" ? undefined : catalogRows,
         edgeRules: transportMode === "FIXTURE_STREAM" ? undefined : rules,
         fleetScale,
         setFleetScale,

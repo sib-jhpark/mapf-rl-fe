@@ -246,9 +246,9 @@ export function openPlan(
     const sparse = w * h > maxTrainingCells;
     guideCells = facilities?.symbols;
     function drawEdges() {
-      if (showEdges && grid && (grid.edges?.length || grid.sourceMap)) {
+      if (showEdges && grid?.edges?.length) {
         ink.setTransform(step, 0, 0, step, 0, margin * step);
-        paintEdges(ink, grid, 1, { dark, all: detailed || !!grid.sourceMap });
+        paintEdges(ink, grid, 1, { dark });
       }
     }
     if (style !== "classic") {
@@ -465,7 +465,10 @@ export function openPlan(
             (fc ? 2 * margin : isCenter ? 1.75 : frame.conveyors ? 1.1 : 0.25)),
       ),
     );
-    const target = follow ? planPoint(bounds, r.x, r.y) : undefined;
+    const target =
+      follow && r && !frame.noSelection
+        ? planPoint(bounds, r.x, r.y)
+        : undefined;
     camera.configure(
       {
         cx: w / 2,
@@ -548,7 +551,7 @@ export function openPlan(
       : dark
         ? "#70c9ff"
         : "#0059ba";
-    if (!clean && plan.trails) {
+    if (r && !frame.noSelection && !clean && plan.trails) {
       const points = recentPath(frame, slot, plan.clip, plan.motion);
       ctx.beginPath();
       for (const sample of points) {
@@ -584,6 +587,8 @@ export function openPlan(
     if (symbols) drawParcels();
     if (
       !clean &&
+      r &&
+      !frame.noSelection &&
       plan.goals &&
       (!control || Math.hypot(r.goal[0] - r.x, r.goal[1] - r.y) > 0.6)
     ) {
@@ -651,17 +656,21 @@ export function openPlan(
       } else {
         const yaw = robot.yawRadians ?? labYaw(robot.heading);
         ctx.rotate(-yaw);
-        const type = demo ? starts[i].type : undefined;
+        const type = demo ? starts[i].type : robot.robotModel;
+        const roller =
+          unit?.model === "roller" || type === "G" || type === "roller";
+        const stacker =
+          unit?.model === "stacker" || type === "P" || type === "stacker";
         if (fc && scale < 8) ctx.scale(8 / scale, 8 / scale);
-        const length = unit?.model === "stacker" || type === "P" ? 0.47 : 0.4;
+        const length = stacker ? 0.47 : 0.4;
         ctx.roundRect(-length, -0.32, length * 2, 0.64, 0.105);
         ctx.fillStyle = robot.held
           ? "#cc4037"
           : !clean && !frame.noSelection && i === slot
             ? "#58b7ff"
-            : unit?.model === "roller" || type === "G"
-              ? "#8cdeea"
-              : unit || type === "M"
+            : roller
+              ? "#9bcaff"
+              : stacker || type === "M"
                 ? "#abbcff"
                 : "#f2f7ff";
         ctx.fill();
@@ -670,11 +679,11 @@ export function openPlan(
         ctx.stroke();
         ctx.fillStyle = "#425365";
         ctx.fillRect(-0.343, -0.17, 0.038, 0.34);
-        if (unit?.model === "roller" || type === "G") {
+        if (roller) {
           ctx.fillStyle = "#16435c";
           for (let j = -2; j <= 2; j++)
             ctx.fillRect(0.11 * j - 0.024, -0.23, 0.048, 0.46);
-        } else if (unit || type === "P") {
+        } else if (stacker) {
           ctx.fillStyle = "#2c414e";
           for (const edge of [-1, 1])
             ctx.fillRect(edge * 0.325 - 0.051, -0.28, 0.102, 0.56);

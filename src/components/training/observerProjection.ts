@@ -19,6 +19,13 @@ export type ProjectedVehicle = {
 // Held, parked and incoming objects never become independent vehicle IDs.
 export function vehicleHeights(frame: TrainingFrame, heights: Float32Array) {
   heights.fill(0.315);
+  if (frame.robotIds) {
+    frame.robots.forEach(({ robotModel }, i) => {
+      if (robotModel === "stacker") heights[i] = mastTop(rollerHeight);
+      if (robotModel === "roller" || robotModel === "G")
+        heights[i] = rollerHeight + 0.06;
+    });
+  }
   for (const [kind, , , , lift, owner] of frame.cargo ?? []) {
     if (owner >= 0)
       heights[owner] = [0, 1.111, 1.341, 0.968][kind] + lift * 0.11;

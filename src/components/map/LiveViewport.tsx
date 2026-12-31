@@ -1,253 +1,148 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useFleetMotion } from "./useFleetMotion.ts";
+import { useMemo, type ReactNode } from "react";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
 import { useLiveMapControl } from "../../app/providers/LiveMapControl.tsx";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
-import { liveSource } from "./liveSource.ts";
-import { floor, type Grid } from "../training/experimentMap.ts";
-import { trainingBounds } from "./geometry.ts";
-import { planNodeAt } from "./planNode.ts";
-import { viewMemory } from "./viewMemory.ts";
-import { openPlan } from "./mapPlan.ts";
-import { sceneFactory, trainingViewport } from "./mapViewport.ts";
 import {
+  maxTrainingCells,
   maxTrainingRobots,
-  type TrainingFrame,
 } from "../../contracts/adapters/localTraining.ts";
-import type { Display } from "../training/playback.ts";
+import { floor } from "../training/experimentMap.ts";
+import { MapViewport } from "./MapViewport.tsx";
+import { GraphMapCanvas } from "./GraphMapCanvas.tsx";
+import { AccessibleMapList } from "./AccessibleMapList.tsx";
+import { liveGrid, liveFrame, liveMetrics } from "./mapSnapshot.ts";
+import { RobotList } from "../robots/RobotList.tsx";
+import { OrderList } from "../orders/OrderList.tsx";
 import { NodeMoveConfirmation } from "./NodeMoveConfirmation.tsx";
 
-export function LiveViewport({ header }: { header: ReactNode }) {
+export function LiveViewport({
+  header,
+  sidebar,
+}: {
+  header: ReactNode;
+  sidebar: ReactNode;
+}) {
   const ops = useOperations();
   const { state } = useLiveMapControl();
-  const { theme, language } = useAppConfig();
-  const ko = language === "ko";
-  const map = ops.snapshot!.map!;
-  const robots = ops.snapshot!.robots;
-  const grid = useMemo<Grid>(() => {
-    const w = map.widthCells;
-    return {
-      name: map.mapId,
-      sourceMap: liveSource(map, state?.generation ?? 0),
-      rows: Array.from({ length: map.heightCells }, (_, i) =>
-        map.cells
-          .slice(i * w, i * w + w)
-          .map((v) => (v ? "#" : "."))
-          .join(""),
-      ).reverse(),
-      edges: ops.edgeRules,
-    };
-  }, [
-    map.mapId,
-    map.revision,
-    map.contentDigestSha256,
-    map.stationCatalogDigestSha256,
-    map.bufferCatalogDigestSha256,
-    ops.edgeRules,
-    state?.generation,
-  ]);
-  const free = useMemo(() => floor(grid), [grid]);
-  const memory = viewMemory(free)!;
-  const [spatial, show3D] = useState(!!memory.spatial);
-  const [edges, toggle] = useState(true);
-  const [backend, display] = useState("2D");
-  const [notice, fail] = useState(false);
-  const [zoom, percent] = useState(100);
-  const [node, inspect] = useState(memory.node ?? ops.selectedNodeId);
-  const canvas = useRef<HTMLCanvasElement>(null),
-    host = useRef<HTMLDivElement>(null);
+  const { language } = useAppConfig();
+  const { map, robots, orders } = ops.snapshot!;
+  const generation = state?.generation ?? 0;
+  const free = useMemo(
+    () => floor(liveGrid(map, generation, ops.edgeRules, ops.catalogRows)),
+    [
+      map.mapId,
+      map.revision,
+      map.contentDigestSha256,
+      map.stationCatalogDigestSha256,
+      map.bufferCatalogDigestSha256,
+      generation,
+      ops.edgeRules,
+      ops.catalogRows,
+    ],
+  );
   const slot = robots.findIndex((r) => r.id === ops.selectedRobotId);
-  const frame: TrainingFrame = {
-    kind: "continuous",
-    scene: map.mapId,
-    free,
-    tick: 0,
-    limit: 1,
-    robotIds: robots.map((r) => r.id),
-    noSelection: slot < 0,
-    robots: robots.map((r) => {
-      const x =
-          (r.pose.xMeters - map.origin.xMeters) / map.resolutionMeters - 0.5,
-        y = (r.pose.yMeters - map.origin.yMeters) / map.resolutionMeters - 0.5;
-      return {
-        x,
-        y,
-        heading: 0,
-        yawRadians: r.pose.yawRadians,
-        goal: [x, y],
-        jobs: 0,
-        held:
-          r.operationalState === "HELD" ||
-          r.connectivity !== "CONNECTED" ||
-          r.freshness !== "CURRENT" ||
-          !["NORMAL", "WAIT"].includes(r.safety),
-      };
-    }),
-  };
-  const current = { frame, slot, spatial, edges, node, theme, ko, ops, memory };
-  const latest = useRef(current),
-    wake = useRef<() => void>(),
-    view = useRef<Display>();
-  useLayoutEffect(() => {
-    latest.current = current;
-    wake.current?.();
-  });
-  useEffect(() => {
-    const control = new AbortController();
-    let raf = 0;
-    function redraw() {
-      if (!raf && !control.signal.aborted)
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          const { frame, slot, spatial, edges, node, theme, ko } =
-            latest.current;
-          const b = trainingBounds(frame.free);
-          const selected =
-            node == null
-              ? undefined
-              : planNodeAt(b, frame.free, false, {
-                  x: (node % b.widthCells) + 0.5,
-                  y: b.heightCells - 0.5 - Math.floor(node / b.widthCells),
-                });
-          const active = viewport.draw(
-            spatial &&
-              frame.robots.length > 0 &&
-              frame.robots.length <= maxTrainingRobots,
-            frame,
-            Math.max(0, slot),
-            false,
-            {
-              ids: true,
-              clean: false,
-              low: false,
-              quality: "balanced",
-              cap: 30,
-              moving: false,
-              plan: {
-                control: true,
-                ko,
-                dark: theme === "dark",
-                node: selected,
-                labels: true,
-                edges,
-                goals: false,
-                trails: false,
-              },
-            },
-          );
-          if (active !== view.current) {
-            view.current = active;
-            display(active.backend);
-          }
-        });
-    }
-    const select = (i: number) => {
-      const { ops, frame, memory } = latest.current;
-      const id = frame.robotIds?.[i];
-      if (!id) return;
-      memory.node = undefined;
-      inspect(null);
-      ops.setSelectedRobotId(id === ops.selectedRobotId ? null : id);
-    };
-    const plan = openPlan(
-      canvas.current!,
-      control.signal,
-      select,
-      redraw,
-      percent,
-      () => {},
-      (n) => {
-        const { ops, memory } = latest.current;
-        memory.node = n?.id;
-        inspect(n?.id ?? null);
-        if (n) void ops.clickNode(n.id);
-        else ops.setSelectedNodeId(null);
-      },
-      () => {},
-    );
-    const viewport = trainingViewport(
-      plan,
-      sceneFactory(host.current!, redraw, select),
-      redraw,
-      () => {
-        fail(true);
-        show3D(false);
-        latest.current.memory.spatial = false;
-      },
-    );
-    wake.current = redraw;
-    redraw();
-    return () => {
-      control.abort();
-      cancelAnimationFrame(raf);
-      viewport.release();
-      wake.current = undefined;
-    };
-  }, []);
+  const frame = useMemo(
+    () => liveFrame(map, free, robots, orders, slot),
+    [map, free, robots, orders, slot],
+  );
+  const current = ops.connectionState === "Current";
+  const motion = useFleetMotion(
+    robots,
+    current,
+    ops.transportMode === "LIVE_WEBSOCKET",
+    JSON.stringify([ops.transportMode, map.mapId, map.revision, generation]),
+  );
+  const metrics = useMemo(
+    () => liveMetrics(map, robots, orders, motion.byId),
+    [map, robots, orders, motion.byId],
+  );
+  const activeMap = state?.maps.find(
+    (m) =>
+      m.mapId === map.mapId && (!m.revision || m.revision === map.revision),
+  );
+  const type = activeMap?.mapType;
+
+  const status = !current
+    ? ops.connectionState
+    : ops.transportMode === "FIXTURE_STREAM"
+      ? language === "ko"
+        ? "시연 중"
+        : "Demo"
+      : language === "ko"
+        ? "실시간 운영"
+        : "Live operations";
+  const label =
+    type === "standard"
+      ? language === "ko"
+        ? "표준 맵"
+        : "Standard"
+      : type === "mega"
+        ? language === "ko"
+          ? "메가 맵"
+          : "Mega"
+        : activeMap?.name
+          ? activeMap.name + " · v" + activeMap.revision
+          : map.mapId;
   return (
-    <section className="flex h-full flex-col overflow-hidden rounded-2xl border border-black/10 dark:border-white/10">
-      <div className="mx mx-row p-2">
-        {header}
-        <button
-          aria-pressed={!spatial}
-          onClick={() => {
-            memory.spatial = false;
-            show3D(false);
-          }}
-        >
-          {ko ? "2D 관제" : "2D Ops"}
-        </button>
-        <button
-          aria-pressed={spatial}
-          disabled={!robots.length || robots.length > maxTrainingRobots}
-          onClick={() => {
-            fail(false);
-            memory.spatial = true;
-            show3D(true);
-          }}
-        >
-          3D
-        </button>
-        <button aria-pressed={edges} onClick={() => toggle(!edges)}>
-          {ko ? "엣지" : "Edges"}
-        </button>
-        <button onClick={() => view.current?.zoom?.(0.8)}>−</button>
-        <button onClick={() => view.current?.fit()}>
-          {spatial ? backend : zoom + "%"}
-        </button>
-        <button onClick={() => view.current?.zoom?.(1.25)}>+</button>
-        {node != null && (
-          <span>
-            #{node} · {ops.topology?.nodeMap.get(node)?.name}
-          </span>
-        )}
-        {notice && (
-          <span role="alert">
-            {ko ? "3D 로드 실패 · 2D로 전환" : "3D unavailable"}
-          </span>
-        )}
-      </div>
-      <div className="relative flex-1 min-h-0">
-        <div className="amr-viewport" data-spatial={backend !== "2D"}>
-          <canvas
-            aria-label={ko ? "실시간 운영 맵" : "Live map"}
-            ref={canvas}
-            tabIndex={0}
-          />
-          <div className="amr-spatial" ref={host} />
-        </div>
-        {node != null && ops.nodeConfirmation && (
-          <div className="absolute left-3 bottom-3 max-w-sm rounded-xl bg-white dark:bg-zinc-900 p-3 shadow-lg">
-            <NodeMoveConfirmation nodeId={node} />
+    <MapViewport
+      operations={{
+        graph: <GraphMapCanvas />,
+        list: <AccessibleMapList />,
+        frame,
+        slot,
+        metrics,
+        readings: motion.readings,
+        robot: robots[slot],
+        sidebar: {
+          fleet: <RobotList embedded motion={motion.byId} />,
+          tasks: <OrderList embedded />,
+          count: orders.length,
+          selectedNode: ops.selectedNodeId,
+          command: ops.nodeCommand,
+          orderOpen: ops.isOrderModalOpen,
+        },
+        select(i) {
+          const id = frame.robotIds?.[i];
+          if (id)
+            ops.setSelectedRobotId(id === ops.selectedRobotId ? null : id);
+        },
+        inspect(id) {
+          if (id != null) void ops.clickNode(id);
+          else {
+            ops.dismissNodeConfirmation();
+            ops.setSelectedNodeId(null);
+          }
+        },
+        confirmation: ops.nodeConfirmation && (
+          <div className="absolute bottom-3 left-3 z-20 rounded-xl bg-white p-3 shadow-lg dark:bg-zinc-900">
+            <NodeMoveConfirmation nodeId={ops.nodeConfirmation.nodeId} />
           </div>
-        )}
-      </div>
-    </section>
+        ),
+      }}
+      experiment={{
+        name: label + " · " + map.widthCells + " × " + map.heightCells,
+        status,
+        views: {
+          classic: true,
+          spatial:
+            !!robots.length &&
+            robots.length <= maxTrainingRobots &&
+            map.widthCells * map.heightCells <= maxTrainingCells,
+        },
+      }}
+      active={false}
+      live
+      empty=""
+      replayGeneration={null}
+      mapActions={header}
+      training={
+        <span className="oh-status" data-active={current} role="status">
+          {status}
+        </span>
+      }
+    >
+      {sidebar}
+    </MapViewport>
   );
 }

@@ -58,6 +58,7 @@ export interface TrainingFrame {
   limit: number;
   free: [number, number][];
   robots: {
+    robotModel?: import("../../domain/robot/types.ts").RobotModel;
     x: number;
     y: number;
     heading: 0 | 1 | 2 | 3;

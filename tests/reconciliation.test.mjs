@@ -48,6 +48,28 @@ test("reconciliationReducer: SNAPSHOT_REPLACED atomically loads snapshot and rep
   assert.equal(robot01.stateVersion, 44);
 });
 
+test("a transport change drops the previous cursor, telemetry and snapshot until a fresh read", () => {
+  let state = INITIAL_RECONCILIATION_STATE;
+  for (const transportMode of [
+    "FIXTURE_STREAM",
+    "LIVE_WEBSOCKET",
+    "POLLING_FALLBACK",
+  ]) {
+    state = reconciliationReducer(state, {
+      type: "SNAPSHOT_REPLACED",
+      snapshot: adaptOperationsSnapshot(CANONICAL_OPERATIONS_SNAPSHOT_FIXTURE),
+      bufferedEvents: [NOMINAL_ROBOT_EVENT_1421],
+    });
+    state = reconciliationReducer(state, { type: "TELEMETRY_STALE" });
+    assert.equal(state.cursor.eventSequence, 1421);
+    state = reconciliationReducer(state, {
+      type: "TRANSPORT_MODE_CHANGED",
+      transportMode,
+    });
+    assert.deepEqual(state, { ...INITIAL_RECONCILIATION_STATE, transportMode });
+  }
+});
+
 test("reconciliationReducer: snapshot load failure clears previously displayed authority", () => {
   const baseSnapshot = adaptOperationsSnapshot(
     CANONICAL_OPERATIONS_SNAPSHOT_FIXTURE,

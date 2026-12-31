@@ -2,7 +2,12 @@ import { release } from "./release.ts";
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { RasterMap } from "../../../domain/map/types.ts";
-import { blendDuration, isOutdated, scenePosition, shortestTurn } from "./coordinates.ts";
+import {
+  blendDuration,
+  isOutdated,
+  scenePosition,
+  shortestTurn,
+} from "./coordinates.ts";
 import { lightWarehouse } from "./lighting.ts";
 import { createOverlay, type MonitorFrame } from "./overlay.ts";
 import { createVehicles, type VehiclePose } from "./vehicles.ts";
@@ -27,10 +32,15 @@ export async function openMonitor(
 ) {
   const canvas = document.createElement("canvas");
   const overlay = document.createElement("canvas");
-  canvas.className = "absolute inset-0 block w-full h-full cursor-grab active:cursor-grabbing";
+  canvas.className =
+    "absolute inset-0 block w-full h-full cursor-grab active:cursor-grabbing";
   overlay.className = "absolute inset-0 w-full h-full pointer-events-none";
   overlay.setAttribute("aria-hidden", "true");
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, alpha: false });
+  const renderer = new THREE.WebGPURenderer({
+    canvas,
+    antialias: true,
+    alpha: false,
+  });
   try {
     await renderer.init();
   } catch (reason) {
@@ -45,9 +55,15 @@ export async function openMonitor(
   const scene = new THREE.Scene();
   const webGPU = renderer.coordinateSystem === THREE.WebGPUCoordinateSystem;
   const unit = map.resolutionMeters;
-  const width = map.widthCells * unit, depth = map.heightCells * unit;
+  const width = map.widthCells * unit,
+    depth = map.heightCells * unit;
   const span = Math.hypot(width, depth);
-  const camera = new THREE.PerspectiveCamera(38, 1, unit * 0.04, span * 12 + 20);
+  const camera = new THREE.PerspectiveCamera(
+    38,
+    1,
+    unit * 0.04,
+    span * 12 + 20,
+  );
   const controls = new OrbitControls(camera, canvas);
   const paint = createOverlay(overlay, map);
   let vehicles: ReturnType<typeof createVehicles> | undefined;
@@ -84,15 +100,30 @@ export async function openMonitor(
     controls.target.set(0, 0, 0);
     // Fit the projected corners of the floor, including the front edge.
     const direction = new THREE.Vector3(0.33, 1, 0.78).normalize();
-    const right = new THREE.Vector3().crossVectors(camera.up, direction).normalize();
+    const right = new THREE.Vector3()
+      .crossVectors(camera.up, direction)
+      .normalize();
     const up = new THREE.Vector3().crossVectors(direction, right).normalize();
     const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     let distance = 0;
-    for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [0, 1.6]) {
-      const corner = new THREE.Vector3(x * width * 0.5, y * unit, z * depth * 0.5);
-      distance = Math.max(distance, corner.dot(direction) +
-        Math.max(Math.abs(corner.dot(right)) / camera.aspect, Math.abs(corner.dot(up))) / tangent);
-    }
+    for (const x of [-1, 1])
+      for (const z of [-1, 1])
+        for (const y of [0, 1.6]) {
+          const corner = new THREE.Vector3(
+            x * width * 0.5,
+            y * unit,
+            z * depth * 0.5,
+          );
+          distance = Math.max(
+            distance,
+            corner.dot(direction) +
+              Math.max(
+                Math.abs(corner.dot(right)) / camera.aspect,
+                Math.abs(corner.dot(up)),
+              ) /
+                tangent,
+          );
+        }
     controls.maxDistance = Math.max(span * 3, distance * 1.5);
     camera.far = controls.maxDistance + 3 * span + 20;
     camera.updateProjectionMatrix();
@@ -103,9 +134,14 @@ export async function openMonitor(
 
   function resizeViewport() {
     if (signal.aborted) return;
-    const w = host.clientWidth, h = host.clientHeight;
+    const w = host.clientWidth,
+      h = host.clientHeight;
     if (w < 2 || h < 2) return;
-    const ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt((webGPU ? 5e6 : 2.5e6) / (w * h)));
+    const ratio = Math.min(
+      devicePixelRatio || 1,
+      2,
+      Math.sqrt((webGPU ? 5e6 : 2.5e6) / (w * h)),
+    );
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
     overlay.width = Math.round(w * ratio);
@@ -117,13 +153,19 @@ export async function openMonitor(
   }
 
   function zoom(factor: number) {
-    camera.position.sub(controls.target).multiplyScalar(factor).add(controls.target);
+    camera.position
+      .sub(controls.target)
+      .multiplyScalar(factor)
+      .add(controls.target);
     controls.update();
     requestDraw();
   }
 
   function trackSelection(current: MonitorFrame) {
-    const target = current.follow && current.selectedId ? byId.get(current.selectedId) : undefined;
+    const target =
+      current.follow && current.selectedId
+        ? byId.get(current.selectedId)
+        : undefined;
     controls.enablePan = !target;
     if (!target) {
       following = null;
@@ -141,7 +183,8 @@ export async function openMonitor(
 
   function draw(now: number) {
     raf = 0;
-    if (!frame || !visible || document.hidden || signal.aborted || !fitted) return;
+    if (!frame || !visible || document.hidden || signal.aborted || !fitted)
+      return;
     if (now - lastRender < 1000 / 60 - 1) {
       requestDraw();
       return;
@@ -163,7 +206,8 @@ export async function openMonitor(
         const t = THREE.MathUtils.clamp((now - p.start) / p.duration, 0, 1);
         p.x = THREE.MathUtils.lerp(p.sourceX, p.targetX, t);
         p.z = THREE.MathUtils.lerp(p.sourceZ, p.targetZ, t);
-        p.yaw = p.sourceYaw + shortestTurn(p.sourceYaw, p.robot.pose.yawRadians) * t;
+        p.yaw =
+          p.sourceYaw + shortestTurn(p.sourceYaw, p.robot.pose.yawRadians) * t;
         if (t === 1) p.duration = 0;
         else moving = true;
         dirty = true;
@@ -194,11 +238,15 @@ export async function openMonitor(
       const pos = scenePosition(map, { x, y });
       const stale = isOutdated(robot, next.current);
       const selected = robot.id === next.selectedId;
-      const same = old && old.robot.simulationTimeMs === robot.simulationTimeMs &&
+      const same =
+        old &&
+        old.robot.simulationTimeMs === robot.simulationTimeMs &&
         old.robot.sessionEpoch === robot.sessionEpoch &&
         old.robot.simulatorBootId === robot.simulatorBootId &&
         old.robot.stateVersion === robot.stateVersion &&
-        old.targetX === pos.x && old.targetZ === pos.z && old.robot.pose.yawRadians === yaw;
+        old.targetX === pos.x &&
+        old.targetZ === pos.z &&
+        old.robot.pose.yawRadians === yaw;
       let track: Track;
       if (old && same && !stale && robot.safety === "NORMAL") {
         track = old;
@@ -206,13 +254,25 @@ export async function openMonitor(
         track.robot = robot;
         track.stale = false;
       } else {
-        const duration = old && !old.stale && !stale && !reduceMotion.matches
-          ? blendDuration(old.robot, robot, unit) : 0;
+        const duration =
+          old && !old.stale && !stale && !reduceMotion.matches
+            ? blendDuration(old.robot, robot, unit)
+            : 0;
         const from = duration && old ? old : { ...pos, yaw };
         track = {
-          robot, selected, stale, x: from.x, z: from.z, yaw: from.yaw,
-          sourceX: from.x, sourceZ: from.z, sourceYaw: from.yaw,
-          targetX: pos.x, targetZ: pos.z, start: now, duration,
+          robot,
+          selected,
+          stale,
+          x: from.x,
+          z: from.z,
+          yaw: from.yaw,
+          sourceX: from.x,
+          sourceZ: from.z,
+          sourceYaw: from.yaw,
+          targetX: pos.x,
+          targetZ: pos.z,
+          start: now,
+          duration,
         };
       }
       nextById.set(robot.id, track);
@@ -229,32 +289,42 @@ export async function openMonitor(
   function pick(event: PointerEvent) {
     const origin = down;
     down = undefined;
-    if (!origin || origin.id !== event.pointerId || !vehicles ||
-        Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 5) return;
+    if (
+      !origin ||
+      origin.id !== event.pointerId ||
+      !vehicles ||
+      Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 5
+    )
+      return;
     const rect = canvas.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       1 - ((event.clientY - rect.top) / rect.height) * 2,
     );
     ray.setFromCamera(pointer, camera);
-    const index = ray.intersectObject(vehicles.pickTarget, false)[0]?.instanceId;
+    const index = ray.intersectObject(vehicles.pickTarget, false)[0]
+      ?.instanceId;
     if (index === undefined) return;
     const id = drawnTracks[index]?.robot.id;
     if (id && byId.has(id)) select(id);
   }
 
-  signal.addEventListener("abort", () => {
-    cancelAnimationFrame(raf);
-    resize.disconnect();
-    visibility.disconnect();
-    controls.removeEventListener("change", requestDraw);
-    controls.dispose();
-    releaseLights?.();
-    release(scene);
-    renderer.dispose();
-    canvas.remove();
-    overlay.remove();
-  }, { once: true });
+  signal.addEventListener(
+    "abort",
+    () => {
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+      visibility.disconnect();
+      controls.removeEventListener("change", requestDraw);
+      controls.dispose();
+      releaseLights?.();
+      release(scene);
+      renderer.dispose();
+      canvas.remove();
+      overlay.remove();
+    },
+    { once: true },
+  );
 
   Object.assign(renderer, {
     onDeviceLost(info: unknown) {
@@ -274,10 +344,23 @@ export async function openMonitor(
   controls.enableDamping = true;
   controls.dampingFactor = 0.16;
   controls.addEventListener("change", requestDraw);
-  canvas.addEventListener("pointerdown", (e) => {
-    down = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY, id: e.pointerId } : undefined;
-  }, { signal });
-  canvas.addEventListener("pointercancel", () => { down = undefined; }, { signal });
+  canvas.addEventListener(
+    "pointerdown",
+    (e) => {
+      down =
+        e.isPrimary && e.button === 0
+          ? { x: e.clientX, y: e.clientY, id: e.pointerId }
+          : undefined;
+    },
+    { signal },
+  );
+  canvas.addEventListener(
+    "pointercancel",
+    () => {
+      down = undefined;
+    },
+    { signal },
+  );
   canvas.addEventListener("pointerup", pick, { signal });
   document.addEventListener("visibilitychange", requestDraw, { signal });
   host.append(canvas, overlay);

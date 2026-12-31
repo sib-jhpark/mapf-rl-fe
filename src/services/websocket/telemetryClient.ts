@@ -1,10 +1,21 @@
-import { mapGenerationUrl } from "../maps/mapGeneration.ts";
+import {
+  mapGenerationHeaders,
+  mapGenerationUrl,
+} from "../maps/mapGeneration.ts";
 import { TELEMETRY_VERSION } from "../../contracts/generated.ts";
 import { adaptRobotStateReport } from "../../contracts/adapters/eventAdapter.ts";
 
+interface TelemetryCallbacks {
+  onBatch: (reports: ReadonlyMap<string, Record<string, unknown>>) => void;
+  onReady: () => void;
+  onStale: () => void;
+}
+
 /** Volatile latest-state channel; durable stream cursor is never advanced here. */
 export class TelemetryClient {
+  private readonly callbacks: TelemetryCallbacks;
   private socket: WebSocket | null = null;
+  private readonly lifetime = new AbortController();
   private stopped = false;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private flush: ReturnType<typeof setInterval> | null = null;
@@ -16,18 +27,20 @@ export class TelemetryClient {
     { epoch: number; boot: string; sequence: number }
   >();
 
-  constructor(
-    private callbacks: {
-      onBatch: (reports: ReadonlyMap<string, Record<string, unknown>>) => void;
-      onReady: () => void;
-      onStale: () => void;
-    },
-  ) {}
+  constructor(callbacks: TelemetryCallbacks) {
+    this.callbacks = callbacks;
+  }
 
   async start(): Promise<void> {
+    if (this.stopped) return;
     try {
       const response = await fetch("/api/v1/capabilities", {
         credentials: "include",
+        headers: mapGenerationHeaders(),
+        signal: AbortSignal.any([
+          this.lifetime.signal,
+          AbortSignal.timeout(5000),
+        ]),
       });
       if (response.status === 404) return;
       if (!response.ok) throw new Error("Capabilities unavailable");
@@ -41,6 +54,7 @@ export class TelemetryClient {
       }
       if (!this.stopped) this.connect();
     } catch {
+      if (this.stopped) return;
       this.callbacks.onStale();
       if (!this.stopped) this.retry = setTimeout(() => void this.start(), 1000);
     }
@@ -66,6 +80,7 @@ export class TelemetryClient {
       if (Date.now() - this.lastFrame > 3000) socket.close();
     }, 500);
     socket.onmessage = (event) => {
+      if (this.socket !== socket || this.stopped) return;
       try {
         const message = JSON.parse(event.data);
         if (message.telemetryVersion !== TELEMETRY_VERSION)
@@ -123,6 +138,8 @@ export class TelemetryClient {
       }
     };
     socket.onclose = () => {
+      if (this.socket !== socket) return;
+      this.socket = null;
       if (this.flush) clearInterval(this.flush);
       if (this.watchdog) clearInterval(this.watchdog);
       this.pending.clear();
@@ -135,10 +152,13 @@ export class TelemetryClient {
 
   stop(): void {
     this.stopped = true;
+    this.lifetime.abort();
     if (this.retry) clearTimeout(this.retry);
     if (this.flush) clearInterval(this.flush);
     if (this.watchdog) clearInterval(this.watchdog);
     this.socket?.close();
+    this.socket = null;
     this.pending.clear();
+    this.observed.clear();
   }
 }

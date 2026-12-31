@@ -112,8 +112,18 @@ export const BentoStatusRail: React.FC = () => {
       : "Preserve registered robots and reset the selected map's work state. Only one map runs at a time.";
   const liveTargets = (liveMapState?.maps ?? []).map((map) => ({
     ...map,
-    labelKo: map.mapType === "mega" ? "메가 맵" : "표준 맵 (32×20)",
-    labelEn: map.mapType === "mega" ? "Mega" : "Standard (32×20)",
+    labelKo:
+      map.mapType === "catalog"
+        ? map.name + " · v" + map.revision
+        : map.mapType === "mega"
+          ? "메가 맵"
+          : "표준 맵 (32×20)",
+    labelEn:
+      map.mapType === "catalog"
+        ? map.name + " · v" + map.revision
+        : map.mapType === "mega"
+          ? "Mega"
+          : "Standard (32×20)",
   }));
   const currentLiveMapId = snapshot?.map?.mapId ?? "";
   const currentLiveTarget = liveTargets.find(
@@ -124,18 +134,13 @@ export const BentoStatusRail: React.FC = () => {
     <div className="space-y-2.5 relative z-30">
       {/* Fleet Stress Test & Stream Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/80 dark:bg-[#1C1C1E]/80 border border-black/[0.05] dark:border-white/[0.08] backdrop-blur-md text-xs relative z-30">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-5 h-5 rounded-md bg-[#0071E3]/10 dark:bg-[#2997FF]/15 flex items-center justify-center text-[#0071E3] dark:text-[#2997FF]">
-              <Gauge className="w-3.5 h-3.5" />
-            </div>
-            <span className="font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-              {language === "ko" ? "맵 & 플릿 컨트롤" : "Map & Fleet Control"}
-            </span>
-          </div>
-
+        <details className="order-last w-full">
+          <summary className="cursor-pointer text-[var(--apple-text-secondary)]">
+            <Gauge className="inline-block w-3.5 h-3.5 mx-1" />
+            {language === "ko" ? "스트림 진단" : "Stream diagnostics"}
+          </summary>
           {/* Realtime Stream Diagnostics Pills */}
-          <div className="hidden lg:flex items-center gap-2 text-[11px] font-mono text-[#86868B]">
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#86868B]">
             <span className="px-2 py-0.5 rounded-md bg-black/5 dark:bg-white/5">
               Dup:{" "}
               <strong className="text-[#1D1D1F] dark:text-[#F5F5F7]">
@@ -167,12 +172,12 @@ export const BentoStatusRail: React.FC = () => {
               </strong>
             </span>
           </div>
-        </div>
+        </details>
 
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Live selection opens an isolated Core-owned map environment. */}
           <div
-            className="relative flex items-center"
+            className="relative flex min-w-0 max-w-full items-center"
             title={transportMode === "FIXTURE_STREAM" ? undefined : liveMapHint}
           >
             <label htmlFor="map-preset-select" className="sr-only">
@@ -184,7 +189,7 @@ export const BentoStatusRail: React.FC = () => {
                   ? "현재 서버 맵"
                   : "Current server map"}
             </label>
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F2F4F6] dark:bg-[#252528] border border-black/[0.04] dark:border-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-[11px] font-medium hover:border-black/10 dark:hover:border-white/15 transition-all">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F2F4F6] dark:bg-[#252528] border border-black/[0.04] dark:border-white/[0.06] text-[#1D1D1F] dark:text-[#F5F5F7] text-[11px] font-medium hover:border-black/10 dark:hover:border-white/15 transition-all">
               <Map
                 className={`w-3.5 h-3.5 shrink-0 ${
                   transportMode === "LIVE_WEBSOCKET"
@@ -298,7 +303,7 @@ export const BentoStatusRail: React.FC = () => {
       {/* 5-Card Bento Status Overview */}
       <section
         aria-label="Fleet and System Status Overview"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-3.5"
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,215px),1fr))] gap-2"
       >
         {/* Card 1: Total Fleet */}
         <div className="apple-card px-4 py-3 sm:px-4.5 sm:py-3.5 flex flex-col justify-between group select-none relative hover:border-black/10 dark:hover:border-white/15 transition-all">
@@ -445,7 +450,7 @@ export const BentoStatusRail: React.FC = () => {
         </div>
 
         {/* Card 5: Snapshot Freshness & Seq */}
-        <div className="apple-card px-4 py-3 sm:px-4.5 sm:py-3.5 flex flex-col justify-between col-span-2 sm:col-span-1 group select-none relative hover:border-black/10 dark:hover:border-white/15 transition-all">
+        <div className="apple-card px-4 py-3 sm:px-4.5 sm:py-3.5 flex flex-col justify-between group select-none relative hover:border-black/10 dark:hover:border-white/15 transition-all">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-6 h-6 rounded-lg bg-[#0071E3]/10 dark:bg-[#2997FF]/15 flex items-center justify-center text-[#0071E3] dark:text-[#2997FF] shrink-0">

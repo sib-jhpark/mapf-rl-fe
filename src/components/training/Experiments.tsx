@@ -1,6 +1,11 @@
+import { compatiblePhysics, experimentSpeedLimit } from "./experimentRun.ts";
 import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
-import { ChartColumn, Map as MapIcon, MonitorPlay } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  MapActions,
+  MapSelection,
+  type MapCommand,
+} from "../map/MapActions.tsx";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
 import { generateUuidV4 as uuid } from "../../utils/ids/ids.ts";
 import {
@@ -11,7 +16,7 @@ import {
   type TrainingProgress,
 } from "../../contracts/adapters/localTraining.ts";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
-import { TrainingMap } from "./TrainingMap.tsx";
+import { MapViewport } from "../map/MapViewport.tsx";
 import {
   TrainingHeading,
   TrainingHint,
@@ -52,10 +57,26 @@ import "./experiments.css";
 
 export function Experiments({
   visible = true,
+  catalogOpen,
+  closeCatalog,
+  onExperiment,
+  onOperations,
+  copyMap,
+  catalogError,
+  command,
+  handled,
   initialMap,
   onRecording,
 }: {
   visible?: boolean;
+  catalogOpen: boolean;
+  closeCatalog: () => void;
+  onExperiment: () => void;
+  onOperations: () => void;
+  copyMap: ReactNode;
+  catalogError: string;
+  command?: MapCommand;
+  handled: () => void;
   initialMap?: Saved;
   onRecording: (run: Run, id: string) => void;
 }) {
@@ -66,7 +87,7 @@ export function Experiments({
     [history, setHistory] = useState<Run[]>([]);
   const [key, select] = useState(""),
     [open, expand] = useState(false),
-    [editor, edit] = useState(false);
+    [editor, edit] = useState<"select" | "create" | false>(false);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (open) dialog.current?.showModal();
@@ -79,7 +100,11 @@ export function Experiments({
     if (!c.capaSamples) return;
     setSamples(c.capaSamples);
     setCapaMethods(c.methods);
-    setCapaPolicy(c.policyRun ? c.policyRun + "/" + c.generation : "");
+    setCapaPolicy(
+      compatiblePhysics(c) && c.policyRun
+        ? c.policyRun + "/" + c.generation
+        : "",
+    );
   }
   const [tab, show] = useState(0);
   const [settings, setSettings] = useState(defaultSettings);
@@ -153,7 +178,7 @@ export function Experiments({
         if (!c.signal.aborted) fail(String(e));
       });
     return () => c.abort();
-  }, [revision]);
+  }, [revision, catalogOpen]);
   useEffect(() => {
     const c = new AbortController();
     let timer: number;
@@ -413,53 +438,39 @@ export function Experiments({
     ? t("DB 저장 대기", "Saving to DB")
     : (selected?.status ?? view?.status);
   const readout = busy ? progress : view;
-  const mapsLabel = t("맵 선택 · 제작", "Maps · Create");
   const controlsLabel = t("학습 · 비교 · 이력", "Train · Compare · History");
-  const demoLabel = t("시연으로", "Demo");
-
   function openMaps() {
-    edit(true);
+    if (busy || pending) return;
+    edit("select");
     reload((i) => i + 1);
   }
+  function openTool(tool: MapCommand) {
+    if (tool === "create") {
+      if (busy || pending) {
+        fail(
+          t(
+            "실험 중에는 편집할 수 없습니다.",
+            "Finish the active run before editing.",
+          ),
+        );
+        return;
+      }
+      edit("create");
+      reload((i) => i + 1);
+    } else expand(true);
+  }
+  useEffect(() => {
+    if (visible && command) {
+      openTool(command);
+      handled();
+    }
+  }, [visible, command]);
   const mapActions = (
-    <div className="mx-actions">
-      {current && (
-        <button
-          disabled={busy}
-          title={demoLabel}
-          aria-label={demoLabel}
-          onClick={() => choose()}
-        >
-          <MonitorPlay size={16} />
-          <span>{demoLabel}</span>
-        </button>
-      )}
-      <button
-        className="mx-map-action"
-        disabled={busy || pending}
-        title={mapsLabel}
-        aria-label={mapsLabel}
-        aria-haspopup="dialog"
-        onClick={openMaps}
-      >
-        <MapIcon size={16} />
-        <span>{mapsLabel}</span>
-      </button>
-      <button
-        title={controlsLabel}
-        aria-label={controlsLabel}
-        aria-haspopup="dialog"
-        onClick={() => expand(true)}
-      >
-        <ChartColumn size={16} />
-        <span>{controlsLabel}</span>
-        {(connection || error || active?.available === false) && (
-          <b className="oh-warning" role="status">
-            !
-          </b>
-        )}
-      </button>
-    </div>
+    <MapActions
+      open={openTool}
+      blocked={busy || pending}
+      warning={!!(connection || error || active?.available === false)}
+    />
   );
   const disabled = blocked || !preview || !canPreview || !validTime;
   const trainDisabled = disabled || !inRange(gens, limits.maxGenerations);
@@ -564,84 +575,105 @@ export function Experiments({
       </section>
     );
   }
-  if (!visible) return null;
+  const mapDialog = (editor || catalogOpen) && (
+    <ExperimentEditor
+      create={editor === "create"}
+      demo={() => {
+        choose();
+        if (catalogOpen) onExperiment();
+      }}
+      maps={maps}
+      ko={ko}
+      close={() => {
+        edit(false);
+        closeCatalog();
+      }}
+      history={history}
+      copyMap={copyMap}
+      onOperations={() => {
+        edit(false);
+        onOperations();
+      }}
+      blocked={busy || pending}
+      catalogError={catalogError || error}
+      choose={(m) => {
+        setMaps((items) => [m, ...items.filter((i) => keyOf(i) !== keyOf(m))]);
+        choose(m);
+        if (catalogOpen) onExperiment();
+      }}
+    />
+  );
+  if (!visible) return catalogOpen ? mapDialog : null;
   return (
     <div className="mx-page">
-      <div className="mx-viewport">
-        {current ? (
-          <TrainingMap
-            key={key}
-            experiment={{
-              views: experimentViews(current),
-              name,
-              status: viewportStatus,
-            }}
-            active={busy}
-            live={!!progress?.frame && busy}
-            empty={
-              busy
-                ? t(
-                    "계산 중 · 위치 기록 대기 또는 고속 모드",
-                    "Computing or fast mode",
-                  )
-                : t("배치 설정을 확인하세요", "Check placement settings")
-            }
-            replayGeneration={null}
-            runId={runId}
-            context={modeTitle}
-            mapActions={mapActions}
-            training={
-              <>
-                {busy && progress ? (
-                  <span>
-                    G{progress.generation} ·{" "}
-                    {num(progress.tickRate / ticksPerSecond)}×
-                  </span>
-                ) : (
-                  status && <span>{experimentStatus(status, ko)}</span>
-                )}
-                {stopButton}
-              </>
-            }
-            progress={mapProgress}
-          >
-            {trainingSettings(true)}
-            <section className="experiment-links grid grid-cols-2 gap-1">
-              {tabs.slice(1).map((label, i) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-haspopup="dialog"
-                  onClick={() => {
-                    show(i + 1);
-                    expand(true);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </section>
-            <TrainingResults key={runId} ko={ko} rows={view?.generations} />
-          </TrainingMap>
-        ) : (
-          <TrainingPanel mapActions={mapActions} />
-        )}
-      </div>
-      {editor && (
-        <ExperimentEditor
-          maps={maps}
-          ko={ko}
-          close={() => edit(false)}
-          history={history}
-          choose={(m) => {
-            setMaps((items) => [
-              m,
-              ...items.filter((i) => keyOf(i) !== keyOf(m)),
-            ]);
-            choose(m);
-          }}
-        />
-      )}
+      <MapSelection.Provider value={busy || pending ? undefined : openMaps}>
+        <div className="mx-viewport">
+          {current ? (
+            <MapViewport
+              key={key}
+              experiment={{
+                views: experimentViews(current),
+                maximum:
+                  selected && busy
+                    ? experimentSpeedLimit(selected.config)
+                    : undefined,
+                phaseKey: JSON.stringify([progress?.stage, progress?.method]),
+                name,
+                status: viewportStatus,
+              }}
+              active={busy}
+              live={!!progress?.frame && busy}
+              empty={
+                busy
+                  ? t(
+                      "계산 중 · 위치 기록 대기 또는 고속 모드",
+                      "Computing or fast mode",
+                    )
+                  : t("배치 설정을 확인하세요", "Check placement settings")
+              }
+              replayGeneration={null}
+              runId={runId}
+              context={modeTitle}
+              mapActions={mapActions}
+              training={
+                <>
+                  {busy && progress ? (
+                    <span>
+                      G{progress.generation} ·{" "}
+                      {num(progress.tickRate / ticksPerSecond)}×
+                    </span>
+                  ) : (
+                    status && <span>{experimentStatus(status, ko)}</span>
+                  )}
+                  {stopButton}
+                </>
+              }
+              progress={mapProgress}
+            >
+              {trainingSettings(true)}
+              <section className="experiment-links grid grid-cols-2 gap-1">
+                {tabs.slice(1).map((label, i) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => {
+                      show(i + 1);
+                      expand(true);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </section>
+              <TrainingResults key={runId} ko={ko} rows={view?.generations} />
+            </MapViewport>
+          ) : (
+            <TrainingPanel mapActions={mapActions} />
+          )}
+        </div>
+      </MapSelection.Provider>
+      {mapDialog}
       <dialog
         className="mx mx-dialog mx-experiment"
         ref={dialog}
@@ -683,7 +715,7 @@ export function Experiments({
             {!current ? (
               <button disabled={busy} onClick={openMaps}>
                 {t(
-                  "실험에 사용할 맵을 선택하거나 새로 만드세요.",
+                  "실험에 사용할 맵을 선택하세요.",
                   "Choose or create a map to start.",
                 )}
               </button>
@@ -740,7 +772,11 @@ export function Experiments({
                           {t("비교군만 실행", "Baselines only")}
                         </option>
                         {runs
-                          .filter((r) => r.status === "COMPLETED")
+                          .filter(
+                            (r) =>
+                              r.status === "COMPLETED" &&
+                              compatiblePhysics(r.config),
+                          )
                           .flatMap((r) =>
                             r.policies?.map((p) => (
                               <option
@@ -859,6 +895,7 @@ export function Experiments({
                       const c = r.config,
                         label = [
                           new Date(r.createdAt).toLocaleString(),
+                          c.physicsEngine ?? "r5-v1",
                           c.capaSamples
                             ? "CAPA × " + c.capaSamples
                             : c.mode === "train"
@@ -893,7 +930,7 @@ export function Experiments({
                                 check(c.methods);
                                 inspect("");
                                 pick(
-                                  c.policyRun
+                                  compatiblePhysics(c) && c.policyRun
                                     ? c.policyRun + "/" + c.generation
                                     : "",
                                 );

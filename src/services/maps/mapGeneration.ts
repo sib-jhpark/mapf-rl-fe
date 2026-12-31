@@ -2,6 +2,9 @@ import { globalMutationManager } from "../../state/mutations/mutationManager.ts"
 
 let generation: number | null = null;
 let liveMapAvailable = true;
+export function getMapGeneration(): number | null {
+  return generation;
+}
 export function setMapGeneration(value: number | null): void {
   generation = value;
   globalMutationManager.setMapGeneration(value);

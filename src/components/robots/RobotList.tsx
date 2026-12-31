@@ -1,6 +1,12 @@
+import {
+  speedLabel,
+  accelerationLabel,
+  type Reading,
+} from "../map/robotMotion.ts";
 import { bufferLabel } from "../../contracts/adapters/bufferAdapter.ts";
 import { batteryLabel } from "../../utils/battery.ts";
 import { RobotCreateForm } from "./RobotCreateForm.tsx";
+import { robotModelLabel } from "../map/robotSymbols.ts";
 import React, { useState, useMemo, useEffect, useRef, memo } from "react";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
@@ -36,6 +42,7 @@ import { RobotRemoveButton } from "./RobotRemoveButton.tsx";
 
 export interface RobotListProps {
   embedded?: boolean;
+  motion?: ReadonlyMap<string, Reading>;
 }
 
 interface InlineRobotInspectorProps {
@@ -230,6 +237,7 @@ const InlineRobotInspector: React.FC<InlineRobotInspectorProps> = ({
 };
 
 interface RobotCardProps {
+  reading?: Reading;
   robot: Robot;
   isSelected: boolean;
   onSelect: (id: string) => void;
@@ -237,7 +245,7 @@ interface RobotCardProps {
 }
 
 const RobotCard = memo<RobotCardProps>(
-  ({ robot, isSelected, onSelect, onCloseInspector }) => {
+  ({ robot, reading, isSelected, onSelect, onCloseInspector }) => {
     const { snapshot } = useOperations();
     const { language } = useAppConfig();
     const getStatusBadge = (r: Robot) => {
@@ -381,6 +389,30 @@ const RobotCard = memo<RobotCardProps>(
           </div>
         </div>
 
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] tabular-nums text-[var(--apple-text-secondary)]">
+          <span>
+            {robotModelLabel(robot.robotModel ?? "lift", language === "ko")}
+          </span>
+          <span
+            title={
+              language === "ko"
+                ? "시뮬레이션 위치 변화로 계산한 구간 속도"
+                : "Speed from simulated positions"
+            }
+          >
+            {language === "ko" ? "속도" : "Speed"}
+            {isSelected &&
+              reading?.maximum !== undefined &&
+              (language === "ko" ? " / 최대" : " / max")}{" "}
+            {speedLabel(reading, isSelected)}
+          </span>
+          {isSelected && (
+            <span>
+              {language === "ko" ? "가속도" : "Acceleration"}{" "}
+              {accelerationLabel(reading)}
+            </span>
+          )}
+        </div>
         {/* Accordion Expanded Inline Inspector */}
         {isSelected && (
           <InlineRobotInspector robot={robot} onClose={onCloseInspector} />
@@ -392,7 +424,10 @@ const RobotCard = memo<RobotCardProps>(
 
 RobotCard.displayName = "RobotCard";
 
-export const RobotList: React.FC<RobotListProps> = ({ embedded = false }) => {
+export const RobotList: React.FC<RobotListProps> = ({
+  embedded = false,
+  motion,
+}) => {
   const { t } = useAppConfig();
   const {
     snapshot,
@@ -476,7 +511,7 @@ export const RobotList: React.FC<RobotListProps> = ({ embedded = false }) => {
                   <Boxes className="w-4 h-4 text-indigo-500" />
                 )}
                 {selectedNode.type === "workstation" && (
-                  <Package className="w-4 h-4 text-cyan-500" />
+                  <Package className="w-4 h-4 text-blue-500" />
                 )}
                 {selectedNode.type === "chute" && (
                   <Inbox className="w-4 h-4 text-emerald-500" />
@@ -594,6 +629,7 @@ export const RobotList: React.FC<RobotListProps> = ({ embedded = false }) => {
               <RobotCard
                 key={`robot-card-${robot.id}`}
                 robot={robot}
+                reading={motion?.get(robot.id)}
                 isSelected={isSelected}
                 onSelect={(id) => setSelectedRobotId(id || null)}
                 onCloseInspector={() => setSelectedRobotId(null)}

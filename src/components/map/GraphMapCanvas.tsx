@@ -1,6 +1,7 @@
 import { drawFleetOverlays, drawNodeHighlights } from "./drawMapOverlays.ts";
 import { MapGuide } from "./MapGuide.tsx";
 import { drawMapNode } from "./drawMapNode.ts";
+import { drawBody } from "./controlMap.ts";
 import { useCanvasRendering } from "./useCanvasRendering.ts";
 import { resizeCanvas } from "../../utils/performance/canvasScheduler.ts";
 import {
@@ -48,19 +49,7 @@ import { getNodeTypeUiMeta } from "../../utils/map/topology.ts";
 import { copyToClipboard } from "../../utils/ids/ids.ts";
 import { MapCanvasHeader } from "./MapCanvasHeader.tsx";
 
-export interface GraphMapCanvasProps {
-  viewMode?: "canvas" | "graph" | "accessible";
-  onToggleViewMode?: (mode: "canvas" | "graph" | "accessible") => void;
-  headerLeft?: React.ReactNode;
-  headerRight?: React.ReactNode;
-}
-
-export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
-  viewMode = "graph",
-  onToggleViewMode,
-  headerLeft,
-  headerRight,
-}) => {
+export const GraphMapCanvas = () => {
   const { t, language, theme } = useAppConfig();
   const isDark = theme === "dark";
 
@@ -153,15 +142,14 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
     const container = containerRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
-    const toolbarHeight = 52;
     const availWidth = rect.width - 32;
-    const availHeight = rect.height - toolbarHeight - 32;
+    const availHeight = rect.height - 32;
     if (availWidth <= 0 || availHeight <= 0) return;
 
     const scale = Math.min(availWidth / baseWidth, availHeight / baseHeight);
     const newZoom = Number(scale.toFixed(3));
     const newPanX = (rect.width - baseWidth * newZoom) / 2;
-    const newPanY = (rect.height - toolbarHeight - baseHeight * newZoom) / 2;
+    const newPanY = (rect.height - baseHeight * newZoom) / 2;
 
     setZoom(newZoom);
     setPan({ x: newPanX, y: newPanY });
@@ -670,10 +658,7 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
       }
 
       if (isLODCompact) {
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(3, robotRadius * 0.7), 0, Math.PI * 2);
         ctx.fillStyle = robotColor;
-        ctx.fill();
         ctx.lineWidth = isSelected ? 2 : 1;
         ctx.strokeStyle =
           isSelected && !isDisconnected && !isSafetyAlert
@@ -681,12 +666,13 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
             : isDark
               ? "#1C1C1E"
               : "#FFFFFF";
-        ctx.stroke();
+        drawBody(
+          ctx,
+          robot.robotModel ?? "lift",
+          Math.max(3, robotRadius * 0.7),
+        );
       } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, robotRadius, 0, Math.PI * 2);
         ctx.fillStyle = isDark ? "#1C1C1E" : "#FFFFFF";
-        ctx.fill();
         ctx.lineWidth = isSelected
           ? Math.max(2, robotRadius * 0.25)
           : Math.max(1.2, robotRadius * 0.18);
@@ -694,7 +680,7 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
           isSelected && !isDisconnected && !isSafetyAlert
             ? selectionColor(isDark)
             : robotColor;
-        ctx.stroke();
+        drawBody(ctx, robot.robotModel ?? "lift", robotRadius);
 
         // Heading Direction Chevron
         const rotDeg = yawToScreenRotationDegrees(robot.pose.yawRadians);
@@ -1011,13 +997,9 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
   }, [selectedNodeDetails, zoom, pan, cellW, cellH, heightCells]);
 
   return (
-    <div className="apple-card relative w-full h-full min-h-[400px] overflow-hidden flex flex-col select-none transition-colors duration-300">
+    <div className="ops-view">
       {/* 1. Top Glassmorphic Controls Toolbar */}
       <MapCanvasHeader
-        viewMode={viewMode}
-        onToggleViewMode={onToggleViewMode}
-        headerLeft={headerLeft}
-        headerRight={headerRight}
         onZoomIn={handleZoomIn}
         onZoomOut={handleZoomOut}
         onResetView={handleResetView}
@@ -1119,7 +1101,7 @@ export const GraphMapCanvas: React.FC<GraphMapCanvasProps> = ({
                     <Inbox className="w-4 h-4 text-emerald-500" />
                   )}
                   {selectedNodeDetails.node.type === "workstation" && (
-                    <Package className="w-4 h-4 text-cyan-500" />
+                    <Package className="w-4 h-4 text-blue-500" />
                   )}
                   {selectedNodeDetails.node.type === "waypoint" && (
                     <MapPin className="w-4 h-4 text-[#0071E3] dark:text-[#2997FF]" />

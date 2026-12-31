@@ -1,3 +1,4 @@
+import { compatiblePhysics } from "./experimentRun.ts";
 import { useEffect, useState } from "react";
 import { defaultApiClient as api } from "../../services/api/client.ts";
 import {
@@ -243,7 +244,9 @@ export function CapaBenchmark({
         >
           <option value="">{t("기준값만 측정", "Baselines only")}</option>
           {runs
-            .filter((r) => r.status === "COMPLETED")
+            .filter(
+              (r) => r.status === "COMPLETED" && compatiblePhysics(r.config),
+            )
             .flatMap(
               (r) =>
                 r.policies?.map((p) => {

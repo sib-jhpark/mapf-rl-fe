@@ -1,5 +1,8 @@
+import { MapSelection } from "../map/MapActions.tsx";
+import { WorkspaceOverview } from "../map/WorkspaceOverview.tsx";
 import { OperationsAlarms } from "../common/OperationsAlarms.tsx";
 import {
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -8,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ChevronDown,
   AlertTriangle,
   Camera,
   Download,
@@ -33,6 +37,7 @@ import {
   Minimize,
   Timer,
   List,
+  Network,
   BatteryCharging,
   PackageCheck,
   Warehouse,
@@ -49,7 +54,7 @@ import { ObserverMinimap } from "./ObserverMinimap.tsx";
 import { deliverySchedule, observerStats } from "./observerStats.ts";
 import { FleetRoster, ModelLegend, SelectedRobot } from "./FleetRoster.tsx";
 import { TransportBar, clock, type Transport } from "./TransportBar.tsx";
-import type { View } from "./TrainingMap.tsx";
+import type { View } from "../map/MapViewport.tsx";
 import {
   PlanToolbar,
   ControlMetrics,
@@ -90,7 +95,22 @@ const fcChapters = [
   { id: 9, Icon: Forklift, ko: "운반구 회수", en: "Carrier return" },
   { id: 4, Icon: Warehouse, ko: "입고장", en: "Receiving" },
 ];
+const mapViews = [
+  ["2D", Layers, "2D", "2D"],
+  ["control", Grid, "2D 관제", "2D Ops"],
+  ["3D", Box, "3D", "3D"],
+  ["graph", Network, "그래프", "Graph"],
+  ["list", List, "목록", "List"],
+] as const;
+
 type HudProps = {
+  readings?: import("../map/robotMotion.ts").Reading[];
+  operations?: {
+    sidebar: import("./PlanControls.tsx").OperationalRail;
+    slot: number;
+    metrics: import("../map/mapSnapshot.ts").FleetMetrics;
+    robot?: import("../../domain/robot/types.ts").Robot;
+  };
   mapName?: string;
   ko: boolean;
   surface: ReactNode;
@@ -131,6 +151,8 @@ type HudProps = {
 
 export function ObserverHud(props: HudProps) {
   const { frame, clip, slot, ko, mode, follow, select } = props;
+  const inspecting = mode === "graph" || mode === "list";
+  const pickMap = useContext(MapSelection);
   const root = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -146,6 +168,18 @@ export function ObserverHud(props: HudProps) {
     () => window.matchMedia("(max-width: 899px), (max-height: 600px)").matches,
   );
   const [railTab, setRailTab] = useState<RailTab>("fleet");
+  const liveSidebar = props.operations?.sidebar;
+  useEffect(() => {
+    if (!liveSidebar) return;
+    if (liveSidebar.orderOpen || liveSidebar.command) setRailTab("tasks");
+    else if (props.operations?.slot !== -1 || liveSidebar.selectedNode != null)
+      setRailTab("fleet");
+  }, [
+    liveSidebar?.orderOpen,
+    liveSidebar?.command,
+    liveSidebar?.selectedNode,
+    props.operations?.slot,
+  ]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const rail = narrow ? mobileOpen : !collapsed;
@@ -168,12 +202,15 @@ export function ObserverHud(props: HudProps) {
     () => (clip?.kind === "preview" ? deliverySchedule(clip) : undefined),
     [clip],
   );
-  const rows = useMemo(
-    () => (frame && !clean ? observerStats(frame, schedule) : []),
-    [frame, clean, schedule],
-  );
+  const rows = useMemo(() => {
+    if (!frame || clean) return [];
+    const stats = observerStats(frame, schedule);
+    for (const row of stats) row.motion = props.readings?.[row.slot];
+    return stats;
+  }, [frame, clean, schedule, props.readings]);
   const count = frame?.robots.length ?? 0;
-  const done = rows.reduce((n, r) => n + r.jobs, 0);
+  const live = props.operations?.metrics;
+  const done = live?.completed ?? rows.reduce((n, r) => n + r.jobs, 0);
   const row = rows[slot],
     robot = frame?.robots[slot],
     demo = !!schedule;
@@ -270,9 +307,11 @@ export function ObserverHud(props: HudProps) {
         root.current!.getBoundingClientRect().bottom < 100
       )
         return;
+      if (inspecting) return;
       if (e.code === "KeyH") toggleHud();
-      if (!frame) return;
+      if (!frame || !count) return;
       if (
+        !props.operations &&
         e.code === "Space" &&
         !(e.target instanceof HTMLButtonElement) &&
         (e.target === document.body || root.current!.contains(e.target as Node))
@@ -297,9 +336,13 @@ export function ObserverHud(props: HudProps) {
     setPanel(panel === which ? null : which);
   }
   const modes = (
-    <div className="oh-switch">
-      {(["2D", "control", "3D"] as const).map((m, i) => {
-        const Icon = [Layers, Grid, Box][i];
+    <div
+      className={props.operations ? "oh-switch ops-views" : "oh-switch"}
+      role="group"
+      aria-label={ko ? "지도 보기" : "Map view"}
+    >
+      {mapViews.map(([m, Icon, korean, english]) => {
+        if (!props.operations && (m === "graph" || m === "list")) return null;
         return (
           <button
             key={m}
@@ -311,7 +354,7 @@ export function ObserverHud(props: HudProps) {
             aria-pressed={mode === m}
           >
             {!narrow && <Icon size={14} />}
-            {m === "control" ? (ko ? "2D 관제" : "2D Ops") : m}
+            {ko ? korean : english}
           </button>
         );
       })}
@@ -319,6 +362,8 @@ export function ObserverHud(props: HudProps) {
   );
   const toolbar = !clean && (
     <PlanToolbar
+      inspecting={inspecting}
+      operating={!!props.operations}
       modes={narrow ? undefined : modes}
       ko={ko}
       plan={props.plan}
@@ -331,10 +376,10 @@ export function ObserverHud(props: HudProps) {
     />
   );
   const detail =
-    frame && row ? (
+    frame && row && !frame.noSelection ? (
       <SelectedRobot
+        liveRobot={props.operations?.robot}
         frame={frame}
-        clip={clip}
         row={row}
         ko={ko}
         previous={previous}
@@ -343,9 +388,17 @@ export function ObserverHud(props: HudProps) {
     ) : null;
   const sidebar = !clean && rail && (
     <ControlRail
+      operationalSidebar={props.operations?.sidebar}
       tab={railTab}
       onTab={setRailTab}
-      trainingSettings={props.trainingSettings}
+      trainingSettings={
+        props.trainingSettings == null ? null : (
+          <>
+            {!props.operations && props.sources}
+            {props.trainingSettings}
+          </>
+        )
+      }
       frame={frame}
       ko={ko}
       rows={rows}
@@ -358,8 +411,11 @@ export function ObserverHud(props: HudProps) {
       close={() => setRail(false)}
     />
   );
-  const viewportTitle =
-    props.trainingSettings == null
+  const viewportTitle = props.operations
+    ? ko
+      ? "운영 관제"
+      : "Operations"
+    : props.trainingSettings == null
       ? ko
         ? "기록 재생"
         : "Replay"
@@ -377,7 +433,7 @@ export function ObserverHud(props: HudProps) {
       data-clean={clean}
       data-overlay={!clean && props.overlay}
       role="region"
-      aria-label={ko ? "정책 모니터" : "Policy monitor"}
+      aria-label={viewportTitle}
     >
       {expanded && (
         <div className="absolute right-2 bottom-14 z-50 rounded-lg bg-white/95 dark:bg-black/90 px-2 py-1 pointer-events-none">
@@ -385,32 +441,33 @@ export function ObserverHud(props: HudProps) {
         </div>
       )}
       {!clean && (
-        <div className="control-overview">
-          <div
+        <WorkspaceOverview expanded={expanded}>
+          <button
+            type="button"
             className="control-map-card"
+            disabled={!pickMap}
+            aria-haspopup="dialog"
+            onClick={pickMap}
+            aria-label={
+              (ko ? "맵 선택" : "Select map") +
+              " · " +
+              (props.mapName ?? frame?.scene ?? "—")
+            }
             title={props.mapName ?? frame?.scene}
           >
-            <i>
-              <Map size={14} />
-            </i>
-            <div>
-              <span>
-                {props.mapName
-                  ? ko
-                    ? "현재 맵"
-                    : "Current map"
-                  : ko
-                    ? "현재 장면"
-                    : "Scene"}
-              </span>
-              <strong>{props.mapName ?? frame?.scene ?? "—"}</strong>
-            </div>
-          </div>
-          {frame && (
-            <ControlMetrics rows={rows} clip={clip} tick={frame.tick} ko={ko} />
-          )}
+            <Map size={14} />
+            <strong>{props.mapName ?? frame?.scene ?? "—"}</strong>
+            {pickMap && <ChevronDown size={14} />}
+          </button>
+          <ControlMetrics
+            rows={rows}
+            clip={clip}
+            tick={frame?.tick ?? 0}
+            ko={ko}
+            live={props.operations?.metrics}
+          />
           {props.mapActions}
-        </div>
+        </WorkspaceOverview>
       )}
       <div className="oh-stage">
         <div className="oh-pane">
@@ -421,15 +478,15 @@ export function ObserverHud(props: HudProps) {
           >
             {!clean && (
               <span className="control-title text-xs font-bold tracking-tight">
-                {viewportTitle}
+                {ko ? "지도 관제" : "Map controls"}
               </span>
             )}
-            {!clean && props.sources}
+
             <div className="oh-training">{props.training}</div>
             {!clean && narrow && modes}
             {toolbar}
             <div className="oh-actions">
-              {!clean && (
+              {!clean && !inspecting && (
                 <button
                   title={settings}
                   aria-label={settings}
@@ -439,17 +496,19 @@ export function ObserverHud(props: HudProps) {
                   <Settings2 size={15} />
                 </button>
               )}
-              <button
-                title={hudAction}
-                aria-label={hudAction}
-                onClick={toggleHud}
-              >
-                {clean || !props.overlay ? (
-                  <Eye size={15} />
-                ) : (
-                  <EyeOff size={15} />
-                )}
-              </button>
+              {!inspecting && (
+                <button
+                  title={hudAction}
+                  aria-label={hudAction}
+                  onClick={toggleHud}
+                >
+                  {clean || !props.overlay ? (
+                    <Eye size={15} />
+                  ) : (
+                    <EyeOff size={15} />
+                  )}
+                </button>
+              )}
               <button
                 title={full}
                 aria-label={full}
@@ -472,15 +531,16 @@ export function ObserverHud(props: HudProps) {
             onKeyDownCapture={() => setHudInput("keyboard")}
           >
             {props.surface}
-            {!clean && frame && (
+            {!clean && !inspecting && frame && (
               <div className="control-readouts">
                 {(center || fc) && mode === "control" && (
                   <ModelLegend ko={ko} fc={fc} />
                 )}
                 <div className="control-indicator">
                   {props.transport.fps > 0 &&
-                    !props.transport.stopped &&
-                    clip && <b>{props.transport.fps} FPS</b>}
+                    (live || (!props.transport.stopped && clip)) && (
+                      <b>{props.transport.fps} FPS</b>
+                    )}
                   <span className="control-count">
                     {fc
                       ? ko
@@ -499,7 +559,7 @@ export function ObserverHud(props: HudProps) {
                   ) : (
                     <span>{props.plan.zoom}%</span>
                   )}
-                  {!props.overlay && (!rail || narrow) && (
+                  {!props.operations && !props.overlay && (!rail || narrow) && (
                     <button
                       className="control-detail"
                       onClick={() => {
@@ -514,109 +574,134 @@ export function ObserverHud(props: HudProps) {
                 </div>
               </div>
             )}
-            {!clean && props.overlay && frame && row && robot && (
-              <div className="oh-overlay">
-                <div className="oh-summary">
-                  <span>
-                    <Truck size={16} /> {fleetName} <b>{count}</b>
-                  </span>
-                  {demo ? (
-                    <>
-                      <span>
-                        <Forklift size={16} />
-                        {ko ? "운반" : "Haul"} <b>{carrying}</b>
-                      </span>
-                      <span>
-                        <MoveDown size={16} />
-                        {ko ? "하역" : "Handling"} <b>{handling}</b>
-                      </span>
-                      {(center || fc) && (
+            {!clean &&
+              !inspecting &&
+              props.overlay &&
+              frame &&
+              (live || (row && robot)) && (
+                <div className="oh-overlay">
+                  <div className="oh-summary">
+                    <span>
+                      <Truck size={16} /> {fleetName} <b>{count}</b>
+                    </span>
+                    {live ? (
+                      <>
+                        <span>
+                          <Forklift size={16} />
+                          {ko ? "작업 중" : "Working"} <b>{live.working}</b>
+                        </span>
                         <span className="oh-charge">
                           <BatteryCharging size={16} />
-                          {ko ? "충전" : "Charging"} <b>{charging.length}</b>
+                          {ko ? "충전" : "Charging"} <b>{live.charging}</b>
                         </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="oh-scene">
-                      {props.context} · {frame.scene}
+                      </>
+                    ) : demo ? (
+                      <>
+                        <span>
+                          <Forklift size={16} />
+                          {ko ? "운반" : "Haul"} <b>{carrying}</b>
+                        </span>
+                        <span>
+                          <MoveDown size={16} />
+                          {ko ? "하역" : "Handling"} <b>{handling}</b>
+                        </span>
+                        {(center || fc) && (
+                          <span className="oh-charge">
+                            <BatteryCharging size={16} />
+                            {ko ? "충전" : "Charging"} <b>{charging.length}</b>
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="oh-scene">
+                        {props.context} · {frame.scene}
+                      </span>
+                    )}
+                    <span>
+                      <CircleCheck size={16} />
+                      {ko ? "완료" : "Done"} <b>{done}</b>
                     </span>
+                    {nextHeld && (
+                      <button
+                        className="oh-danger"
+                        title={
+                          ko
+                            ? "다음 지원 대기 로봇 추적"
+                            : "Follow next held robot"
+                        }
+                        onClick={() => select(nextHeld.slot)}
+                      >
+                        <AlertTriangle size={15} />
+                        {ko ? "지원 대기" : "Held"} {held.length}
+                      </button>
+                    )}
+                  </div>
+                  {!live && (
+                    <div className="oh-time">
+                      <Timer size={16} />
+                      <span>{ko ? "남은 시간" : "Time left"}</span>
+                      <b>{clock(frame.limit - frame.tick, true)}</b>
+                    </div>
                   )}
-                  <span>
-                    <CircleCheck size={16} />
-                    {ko ? "완료" : "Done"} <b>{done}</b>
-                  </span>
-                  {nextHeld && (
+                  {count > 0 && (
+                    <div className="oh-radar">
+                      <ObserverMinimap
+                        frame={frame}
+                        slot={slot}
+                        select={select}
+                        ko={ko}
+                      />
+                      <small>N ↑</small>
+                    </div>
+                  )}
+                  {detail}
+                  <div className="oh-camera">
                     <button
-                      className="oh-danger"
-                      title={
-                        ko
-                          ? "다음 지원 대기 로봇 추적"
-                          : "Follow next held robot"
+                      title={fleet}
+                      aria-label={fleet}
+                      aria-expanded={
+                        live ? rail && railTab === "fleet" : panel === "fleet"
                       }
-                      onClick={() => select(nextHeld.slot)}
+                      onClick={(e) => {
+                        if (live) {
+                          setRailTab("fleet");
+                          setRail(true);
+                        } else togglePanel("fleet", e.currentTarget);
+                      }}
                     >
-                      <AlertTriangle size={15} />
-                      {ko ? "지원 대기" : "Held"} {held.length}
+                      <List size={16} />
+                      <span>{fleet}</span>
                     </button>
-                  )}
+                    <button
+                      title={overview}
+                      aria-label={overview}
+                      aria-pressed={!follow}
+                      onClick={props.fit}
+                    >
+                      <Map size={16} />
+                      <span>{overview}</span>
+                    </button>
+                    <button
+                      title={target + " (F)"}
+                      aria-label={target}
+                      aria-pressed={follow}
+                      onClick={props.toggleFollow}
+                    >
+                      <Focus size={16} />
+                      <span>{ko ? "추적 시점" : "Follow"}</span>
+                    </button>
+                    <button
+                      title={reset}
+                      aria-label={reset}
+                      onClick={mode === "3D" ? props.reset : props.fit}
+                    >
+                      <RotateCcw size={16} />
+                      <span>{reset}</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="oh-time">
-                  <Timer size={16} />
-                  <span>{ko ? "남은 시간" : "Time left"}</span>
-                  <b>{clock(frame.limit - frame.tick, true)}</b>
-                </div>
-                <div className="oh-radar">
-                  <ObserverMinimap
-                    frame={frame}
-                    slot={slot}
-                    select={select}
-                    ko={ko}
-                  />
-                  <small>N ↑</small>
-                </div>
-                {detail}
-                <div className="oh-camera">
-                  <button
-                    title={fleet}
-                    aria-label={fleet}
-                    aria-expanded={panel === "fleet"}
-                    onClick={(e) => togglePanel("fleet", e.currentTarget)}
-                  >
-                    <List size={16} />
-                    <span>{fleet}</span>
-                  </button>
-                  <button
-                    title={overview}
-                    aria-label={overview}
-                    aria-pressed={!follow}
-                    onClick={props.fit}
-                  >
-                    <Map size={16} />
-                    <span>{overview}</span>
-                  </button>
-                  <button
-                    title={target + " (F)"}
-                    aria-label={target}
-                    aria-pressed={follow}
-                    onClick={props.toggleFollow}
-                  >
-                    <Focus size={16} />
-                    <span>{ko ? "추적 시점" : "Follow"}</span>
-                  </button>
-                  <button
-                    title={reset}
-                    aria-label={reset}
-                    onClick={mode === "3D" ? props.reset : props.fit}
-                  >
-                    <RotateCcw size={16} />
-                    <span>{reset}</span>
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
             {!clean && props.notice}
-            {narrow && sidebar}
             {panel && (
               <aside
                 className="oh-panel"
@@ -737,7 +822,7 @@ export function ObserverHud(props: HudProps) {
                         </span>
                       </>
                     )}
-                    {robot && (
+                    {robot && !props.operations && (
                       <span>
                         {row?.vehicle?.id ?? "AMR " + number(slot + 1)} ·{" "}
                         {robot.x.toFixed(2)}, {robot.y.toFixed(2)} m ·{" "}
@@ -749,7 +834,9 @@ export function ObserverHud(props: HudProps) {
                     </span>
                     <div className="oh-shortcuts">
                       <span>
-                        <kbd>Space</kbd> {ko ? "재생·정지" : "Play / pause"}
+                        {!props.operations && <kbd>Space</kbd>}{" "}
+                        {!props.operations &&
+                          (ko ? "재생·정지" : "Play / pause")}
                       </span>
                       <span>
                         <kbd>← →</kbd> {ko ? "로봇 선택" : "Select robot"}
@@ -767,9 +854,9 @@ export function ObserverHud(props: HudProps) {
             )}
           </div>
         </div>
-        {!narrow && sidebar}
+        {sidebar}
       </div>
-      {!clean && (
+      {!clean && !props.operations && (
         <TransportBar
           ko={ko}
           frame={frame}

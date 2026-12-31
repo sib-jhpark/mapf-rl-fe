@@ -86,6 +86,96 @@ test("recovers legacy single requests and batch progress, rejecting damaged data
   ])
     assert.equal(decodePendingCreation(value), null);
 });
+test("a saved robot batch belongs to one map version and activation", () => {
+  const first = {
+    command: command("first"),
+    outcome: outcome("r-002", "PENDING"),
+  };
+  const second = { command: command("second"), uncertain: true };
+  const entries = [first, second];
+  const active = first.command.map;
+  const stored = JSON.stringify({ generation: 7, entries });
+  assert.deepEqual(decodePendingCreation(stored, active, 7), entries);
+  assert.equal(decodePendingCreation(stored, active, 8), null);
+  assert.equal(decodePendingCreation(JSON.stringify(entries), active, 7), null);
+  assert.deepEqual(
+    decodePendingCreation(JSON.stringify(entries), active),
+    entries,
+  );
+  for (const changed of [
+    { ...active, mapId: "other" },
+    { ...active, revision: 2 },
+    { ...active, contentDigestSha256: "b".repeat(64) },
+  ]) {
+    assert.equal(decodePendingCreation(stored, changed, 7), null);
+    const mixed = [first, { command: { ...second.command, map: changed } }];
+    assert.equal(decodePendingCreation(JSON.stringify(mixed), active), null);
+  }
+});
+
+test("switching maps stops a batch before the next robot and ignores late writes", async () => {
+  const calls = [];
+  const saved = [];
+  let current = true;
+  const client = {
+    async createRobot(request) {
+      calls.push(request.requestId);
+      current = false;
+      return outcome("r-002", "PENDING");
+    },
+    async retryRobotProvisioning() {
+      calls.push("wrong-map-retry");
+    },
+  };
+  const entries = [
+    { command: command("first") },
+    { command: command("second"), outcome: outcome("r-002", "FAILED") },
+  ];
+  const submit = () =>
+    submitRobotBatch(
+      entries,
+      client,
+      (entry) => saved.push(entry),
+      () => "retry",
+      () => current,
+    );
+  await submit();
+  await submit();
+  assert.deepEqual(calls, ["first"]);
+  assert.deepEqual(saved, [entries[0]]);
+});
+
+test("model selection survives a reloaded batch and retry", async () => {
+  const batch = ["lift", "roller", "stacker", "P", "M", "G"].map(
+    (robotModel) => ({
+      command: { ...command(robotModel), robotModel },
+      uncertain: true,
+    }),
+  );
+  const restored = decodePendingCreation(JSON.stringify(batch));
+  const calls = [];
+  await submitRobotBatch(
+    restored,
+    {
+      async createRobot(request) {
+        calls.push(request);
+        return outcome(request.requestId, "PENDING");
+      },
+    },
+    () => {},
+  );
+  assert.deepEqual(
+    calls,
+    batch.map((entry) => entry.command),
+  );
+  for (const robotModel of ["unknown", "__proto__", null])
+    assert.equal(
+      decodePendingCreation(
+        JSON.stringify({ command: { ...command("x"), robotModel } }),
+      ),
+      null,
+    );
+});
 test("batch continues after uncertain failure, skips ready robots and replays the same creation ID", async () => {
   let entries = [
     { command: command("a") },

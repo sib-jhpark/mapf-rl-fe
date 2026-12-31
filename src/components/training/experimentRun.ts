@@ -26,6 +26,8 @@ type Policy = { generation: number; accepted: boolean; manifest: string };
 export interface Run {
   runId: string;
   config: {
+    physicsEngine?: string;
+    motionProfile?: string;
     robots: number;
     seed: number;
     mapId: string;
@@ -202,4 +204,16 @@ export function runConfig(
       ? { policyRun, generation: Number(generation) }
       : {}),
   };
+}
+
+export function compatiblePhysics(c: Run["config"]) {
+  return (
+    c.physicsEngine === "warehouse-v1" &&
+    c.motionProfile === "warehouse-default-v1"
+  );
+}
+
+// EngineConfig::warehouse() for the versioned one-metre profile only.
+export function experimentSpeedLimit(config: Run["config"]) {
+  return compatiblePhysics(config) ? 1 : undefined;
 }

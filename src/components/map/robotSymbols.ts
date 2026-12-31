@@ -1,9 +1,10 @@
 // The map, fleet list and key share a 24-unit view box centred on the robot.
-export const robotModels = ["lift", "roller", "stacker"] as const;
-export const fulfillmentModels = ["P", "M", "G"] as const;
-export type RobotModel =
-  | (typeof robotModels)[number]
-  | (typeof fulfillmentModels)[number];
+import type { RobotModel } from "../../domain/robot/types.ts";
+export {
+  robotModels,
+  fulfillmentModels,
+  type RobotModel,
+} from "../../domain/robot/types.ts";
 
 const standard = {
   lift: {
@@ -29,3 +30,7 @@ export const robotSymbols = {
   M: { ...standard.lift, ko: "이동랙", en: "Rack" },
   G: { ...standard.roller, ko: "분류 AGV", en: "Sort AGV" },
 };
+
+export function robotModelLabel(model: RobotModel, ko: boolean) {
+  return robotSymbols[model][ko ? "ko" : "en"] + (model === "G" ? "" : " AMR");
+}

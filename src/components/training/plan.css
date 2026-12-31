@@ -154,7 +154,7 @@
   --glass: var(--card);
   --rack: #a1abbb;
   --infeed: #b55705;
-  --outfeed: #087c8e;
+  --outfeed: #155da8;
   --warning: #965500;
   color-scheme: light;
   --pad: clamp(10px, 2.5vw, 40px);
@@ -175,7 +175,7 @@
   --green: #67e5ac;
   --rack: #535e70;
   --infeed: #ffab56;
-  --outfeed: #4ddce5;
+  --outfeed: #66adff;
   --warning: #ffc363;
   color-scheme: dark;
 }
@@ -323,8 +323,9 @@
   margin-left: auto;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
   font-size: 13px;
 }
 .control-map-card span,
@@ -422,6 +423,26 @@
   flex: 1;
   min-height: 132px;
 }
+.ops-view {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+.ops-view > :first-child {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.ops-view > :first-child > :empty {
+  display: none;
+}
+.amr-hud.control-hud .ops-view button {
+  min-height: 28px;
+  padding-inline: 7px;
+  gap: 4px;
+}
 /* The rail resizes independently, so adapt the toolbar to the map itself. */
 .amr-hud[data-clean="false"] .control-header {
   display: grid;
@@ -504,6 +525,11 @@
 }
 .control-header .oh-switch button:last-child svg {
   color: #ff9f0a;
+}
+@container control-map (max-width: 1200px) {
+  .control-header .ops-views svg {
+    display: none;
+  }
 }
 .control-map-tools button {
   min-height: 28px;
@@ -652,6 +678,17 @@
     .control-header:has(.control-map-tools):has(.oh-generation, .oh-stop) {
     grid-template-areas: "sources sources" "training actions" "tools tools";
     grid-template-columns: 1fr auto;
+  }
+}
+@media (max-width: 899px), (max-height: 600px) {
+  @container control-map (max-width: 650px) {
+    .amr-hud[data-clean="false"] .control-header:has(.ops-views) {
+      grid-template-areas: "training actions" "modes modes" "tools tools";
+      grid-template-columns: 1fr auto;
+    }
+    .control-header .ops-views {
+      justify-self: center;
+    }
   }
 }
 .control-readouts {
@@ -973,6 +1010,10 @@
   gap: 6px;
   color: var(--muted);
 }
+.control-position,
+.oh-field .oh-facts {
+  flex-wrap: wrap;
+}
 .control-position span {
   display: flex;
   align-items: center;
@@ -1100,14 +1141,18 @@
   outline-offset: -2px;
 }
 @media (max-width: 899px), (max-height: 600px) {
+  .amr-hud.control-hud[data-clean="false"] .oh-stage:has(.control-rail) {
+    flex-direction: column;
+    overflow-y: auto;
+    gap: 6px;
+  }
+  .oh-stage:has(.control-rail) .oh-pane {
+    min-height: 230px;
+  }
   .control-rail {
-    position: absolute;
-    bottom: 0;
-    right: 0;
-    z-index: 2;
-    width: min(100%, 420px) !important;
-    max-width: 100%;
-    height: min(95%, 510px);
+    position: relative;
+    width: 100% !important;
+    height: clamp(210px, 38dvh, 400px);
     border: 1px solid var(--line);
     border-radius: 18px 18px 0 0;
     box-shadow: 0 -4px 24px #0002;

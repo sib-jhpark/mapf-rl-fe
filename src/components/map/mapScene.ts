@@ -541,8 +541,14 @@ export async function openTrainingScene(
       selected.position.set(pos.x, 0.035, pos.z);
       selected.rotation.y = r.yawRadians ?? labYaw(r.heading);
       selected.visible = !options.clean && !frame.noSelection;
-      goal.visible = !options.clean && options.plan?.goals !== false;
-      trail.visible = !options.clean && !!options.plan?.trails;
+      goal.visible =
+        !options.clean &&
+        !frame.noSelection &&
+        options.plan?.goals !== false &&
+        (!frame.robotIds ||
+          Math.hypot(r.goal[0] - r.x, r.goal[1] - r.y) > 0.01);
+      trail.visible =
+        !options.clean && !frame.noSelection && !!options.plan?.trails;
       if (trail.visible) {
         const points = recentPath(
           frame,

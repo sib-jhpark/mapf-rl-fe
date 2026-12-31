@@ -22,10 +22,7 @@ import {
   Forklift,
   BriefcaseConveyorBelt,
 } from "lucide-react";
-import type {
-  TrainingFrame,
-  Trajectory,
-} from "../../contracts/adapters/localTraining.ts";
+import type { TrainingFrame } from "../../contracts/adapters/localTraining.ts";
 import {
   yawToDegrees,
   yawToScreenRotationDegrees,
@@ -37,7 +34,8 @@ import {
   type RobotModel,
 } from "../map/robotSymbols.ts";
 import { isCenterFrame } from "./centerDemo.ts";
-import { replaySpeed, type ObserverRow } from "./observerStats.ts";
+import { speedLabel, accelerationLabel } from "../map/robotMotion.ts";
+import { type ObserverRow } from "./observerStats.ts";
 
 const number = (value: number) => String(value).padStart(2, "0");
 const icons = [Truck, ShoppingCart, Rows3, Boxes, Package];
@@ -365,6 +363,9 @@ export function FleetRoster({
                       {r.x.toFixed(2)}, {r.y.toFixed(2)} m
                     </span>
                     <span>
+                      <Gauge size={12} /> {speedLabel(row.motion)}
+                    </span>
+                    <span>
                       <Heading yaw={direction} />
                       {Math.round(yawToDegrees(direction)) % 360}°
                     </span>
@@ -520,15 +521,15 @@ function equipmentDetail(row: ObserverRow, ko: boolean, showHeight = true) {
 }
 
 export function SelectedRobot({
+  liveRobot,
   frame,
-  clip,
   row,
   ko,
   previous,
   next,
 }: {
+  liveRobot?: import("../../domain/robot/types.ts").Robot;
   frame: TrainingFrame;
-  clip?: Trajectory;
   row: ObserverRow;
   ko: boolean;
   previous: () => void;
@@ -536,7 +537,6 @@ export function SelectedRobot({
 }) {
   const { slot } = row;
   const robot = frame.robots[slot];
-  const speed = clip && frame ? replaySpeed(clip, frame.tick, slot) : undefined;
 
   return (
     <div
@@ -552,7 +552,9 @@ export function SelectedRobot({
         >
           <ChevronLeft size={16} />
         </button>
-        <strong>{row.vehicle?.id ?? "AMR " + number(slot + 1)}</strong>
+        <strong>
+          {liveRobot?.id ?? row.vehicle?.id ?? "AMR " + number(slot + 1)}
+        </strong>
         <button
           aria-label={ko ? "다음 로봇" : "Next robot"}
           title="→"
@@ -561,22 +563,38 @@ export function SelectedRobot({
           <ChevronRight size={16} />
         </button>
         <b className={robot.held ? "oh-danger" : ""}>
-          {row.charger && !robot.held
-            ? (ko ? "충전기 " : "Charger ") +
-              row.charger +
-              (ko ? " · 충전 중" : " · Charging")
-            : frame.kind === "preview" && !robot.held
-              ? row.vehicle
-                ? modelName(row, ko) + " · " + robotState(row, ko)
-                : row.equipment
-                  ? equipmentDetail(row, ko)
-                  : row.phase === "charge"
-                    ? robotState(row, ko)
-                    : loadDetail(frame, slot, ko)
-              : robotState(row, ko)}
+          {liveRobot
+            ? [
+                liveRobot.operationalState,
+                liveRobot.connectivity !== "CONNECTED" &&
+                  liveRobot.connectivity,
+                liveRobot.freshness !== "CURRENT" && liveRobot.freshness,
+                liveRobot.safety !== "NORMAL" && liveRobot.safety,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : row.charger && !robot.held
+              ? (ko ? "충전기 " : "Charger ") +
+                row.charger +
+                (ko ? " · 충전 중" : " · Charging")
+              : frame.kind === "preview" && !robot.held
+                ? row.vehicle
+                  ? modelName(row, ko) + " · " + robotState(row, ko)
+                  : row.equipment
+                    ? equipmentDetail(row, ko)
+                    : row.phase === "charge"
+                      ? robotState(row, ko)
+                      : loadDetail(frame, slot, ko)
+                : robotState(row, ko)}
         </b>
       </div>
       <div className="oh-facts">
+        {liveRobot?.batteryPercent != null && (
+          <span className="oh-battery">
+            <BatteryMedium size={14} />
+            {liveRobot.batteryPercent.toFixed(1)}%
+          </span>
+        )}
         {row.equipment && (
           <span className="oh-battery" data-charging={row.phase === "charge"}>
             {row.phase === "charge" ? (
@@ -587,19 +605,35 @@ export function SelectedRobot({
             {row.equipment.battery.toFixed(1)}%
           </span>
         )}
-        {speed !== undefined && (
-          <span>
-            <Gauge size={14} />
-            {speed.toFixed(2)} m/s
+        <span
+          title={
+            ko
+              ? "구간 속도 / 적용 최대 속도"
+              : "Interval speed / applied maximum"
+          }
+        >
+          <Gauge size={14} />
+          {speedLabel(row.motion, true)}
+        </span>
+        <span title={ko ? "구간 가속도" : "Interval acceleration"}>
+          {accelerationLabel(row.motion)}
+        </span>
+        {(!liveRobot || liveRobot.currentOrderId) && (
+          <span className="oh-goal">
+            <Target size={13} />
+            {ko ? "목표" : "Goal"} ({robot.goal.join(", ")})
           </span>
         )}
-        <span className="oh-goal">
-          <Target size={13} />
-          {ko ? "목표" : "Goal"} ({robot.goal.join(", ")})
-        </span>
-        <span>
-          {ko ? "완료" : "Done"} {row.jobs}
-        </span>
+        {liveRobot ? (
+          <span>
+            ({liveRobot.pose.xMeters.toFixed(2)},{" "}
+            {liveRobot.pose.yMeters.toFixed(2)}) m
+          </span>
+        ) : (
+          <span>
+            {ko ? "완료" : "Done"} {row.jobs}
+          </span>
+        )}
       </div>
     </div>
   );

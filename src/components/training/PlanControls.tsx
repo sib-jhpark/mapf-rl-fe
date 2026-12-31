@@ -40,6 +40,8 @@ export type PlanControls = {
   toggle: (key: keyof PlanLayers) => void;
 };
 export function PlanToolbar({
+  inspecting,
+  operating,
   modes,
   plan,
   ko,
@@ -50,6 +52,8 @@ export function PlanToolbar({
   open,
   toggle,
 }: {
+  inspecting: boolean;
+  operating?: boolean;
   modes?: ReactNode;
   plan: PlanControls;
   ko: boolean;
@@ -61,10 +65,34 @@ export function PlanToolbar({
   toggle: () => void;
 }) {
   const { t } = useAppConfig();
-  const sidebar = ko
-    ? "로봇·작업·학습 패널"
-    : "Fleet, tasks and training panel";
+  const sidebar = operating
+    ? ko
+      ? "로봇·작업 패널"
+      : "Fleet and orders panel"
+    : ko
+      ? "로봇·작업·학습 패널"
+      : "Fleet, tasks and training panel";
   const focus = ko ? "선택 로봇 추적" : "Follow robot";
+  const Panel = open ? PanelRightClose : PanelRightOpen;
+  const panelButton = (
+    <button
+      aria-label={sidebar}
+      title={sidebar}
+      aria-expanded={open}
+      onClick={toggle}
+    >
+      <Panel size={14} />
+    </button>
+  );
+  if (inspecting)
+    return (
+      <div className={modes ? "control-map-tools" : "plan-tools"}>
+        <div className="flex items-center justify-between">
+          {modes}
+          <div className="control-actions">{panelButton}</div>
+        </div>
+      </div>
+    );
   const layers = [
     ["labels", Tags, t("mapLayerLabels")],
     ["goals", Target, t("mapLayerGoals")],
@@ -84,7 +112,6 @@ export function PlanToolbar({
     </button>
   ));
   if (modes) {
-    const Panel = open ? PanelRightClose : PanelRightOpen;
     return (
       <div className="control-map-tools">
         <MapCanvasHeader
@@ -94,14 +121,7 @@ export function PlanToolbar({
           onResetView={fit}
           headerRight={
             <div className="control-actions">
-              <button
-                aria-label={sidebar}
-                title={sidebar}
-                aria-expanded={open}
-                onClick={toggle}
-              >
-                <Panel size={14} />
-              </button>
+              {panelButton}
               <button
                 title={focus}
                 aria-label={focus}
@@ -170,26 +190,32 @@ export function PlanToolbar({
   );
 }
 export function ControlMetrics({
+  live,
   rows,
   ko,
   clip,
   tick,
 }: {
+  live?: import("../map/mapSnapshot.ts").FleetMetrics;
   rows: ObserverRow[];
   ko: boolean;
   clip?: Trajectory;
   tick: number;
 }) {
+  const total = live?.total ?? rows.length;
   const busy = rows.filter(
     (r) => !["empty", "active", "charge", "held"].includes(r.phase),
   ).length;
-  const held = rows.filter((r) => r.phase === "held").length;
-  const moving = clip
-    ? rows.filter((r) => (replaySpeed(clip, tick, r.slot) ?? 0) > 0.01).length
-    : undefined;
+  const held = live?.held ?? rows.filter((r) => r.phase === "held").length;
+  const moving = live
+    ? live.moving
+    : clip
+      ? rows.filter((r) => (replaySpeed(clip, tick, r.slot) ?? 0) > 0.01).length
+      : undefined;
   const fc = !!rows[0]?.vehicle;
-  const charging =
-    fc || rows.some((r) => r.equipment)
+  const charging = live
+    ? live.charging
+    : fc || rows.some((r) => r.equipment)
       ? rows.filter((r) => r.phase === "charge").length
       : undefined;
   const capacity = fc
@@ -210,11 +236,11 @@ export function ControlMetrics({
         })
         .join(" · ");
   const metrics = [
-    [Bot, ko ? "전체 로봇" : "Fleet", rows.length, "#0071e3"],
+    [Bot, ko ? "전체 로봇" : "Fleet", total, "#0071e3"],
     [
       Box,
       ko ? "작업 중" : "Working",
-      clip?.kind === "preview" ? busy : undefined,
+      live ? live.working : clip?.kind === "preview" ? busy : undefined,
       "#0ca86a",
     ],
     [Navigation, ko ? "이동 중" : "Moving", moving, "#6464da"],
@@ -229,7 +255,7 @@ export function ControlMetrics({
     [
       CheckCheck,
       ko ? "작업 완료" : "Completed",
-      rows.reduce((n, r) => n + r.jobs, 0),
+      live?.completed ?? rows.reduce((n, r) => n + r.jobs, 0),
       "#009bac",
     ],
   ] as const;
@@ -240,7 +266,7 @@ export function ControlMetrics({
           key={label}
           style={{ color }}
           title={
-            Icon === BatteryCharging && charging !== undefined
+            !live && Icon === BatteryCharging && charging !== undefined
               ? capacity
               : undefined
           }
@@ -251,20 +277,18 @@ export function ControlMetrics({
           <span>{label}</span>
           <b>
             {count ?? "—"}
-            {Icon === BatteryCharging && charging !== undefined && (
+            {!live && Icon === BatteryCharging && charging !== undefined && (
               <small> / {fc ? fcChargers.length : chargers.length}</small>
             )}
           </b>
-          {Icon === BatteryCharging && charging !== undefined && (
+          {!live && Icon === BatteryCharging && charging !== undefined && (
             <small className="control-capacity">{capacity}</small>
           )}
           {Icon === Bot && <small>{ko ? "대" : "units"}</small>}
           {Icon === CheckCheck && <small>{ko ? "건" : "jobs"}</small>}
           {(Icon === Box || Icon === Navigation) &&
             typeof count === "number" &&
-            !!rows.length && (
-              <small>{Math.round((count * 100) / rows.length)}%</small>
-            )}
+            !!total && <small>{Math.round((count * 100) / total)}%</small>}
         </div>
       ))}
     </div>
@@ -272,7 +296,16 @@ export function ControlMetrics({
 }
 export type RailTab = "fleet" | "tasks" | "training";
 
+export type OperationalRail = {
+  fleet: ReactNode;
+  tasks: ReactNode;
+  count: number;
+  command?: unknown;
+  selectedNode: number | null;
+  orderOpen: boolean;
+};
 export function ControlRail({
+  operationalSidebar,
   tab,
   onTab,
   trainingSettings,
@@ -285,6 +318,7 @@ export function ControlRail({
   close,
 }: {
   ko: boolean;
+  operationalSidebar?: OperationalRail;
   rows: ObserverRow[];
   slot: number;
   select: (i: number) => void;
@@ -328,7 +362,7 @@ export function ControlRail({
     setWidth(Math.min(maxWidth, Math.max(280, Math.round(n))));
   const fleet = ko ? "로봇 함대" : "Robot Fleet";
   const taskTitle =
-    frame?.kind === "preview"
+    operationalSidebar || frame?.kind === "preview"
       ? ko
         ? "작업 현황"
         : "Tasks"
@@ -339,7 +373,15 @@ export function ControlRail({
     <aside
       ref={rail}
       className="control-rail"
-      aria-label={ko ? "정책 사이드바" : "Policy sidebar"}
+      aria-label={
+        operationalSidebar
+          ? ko
+            ? "운영 사이드바"
+            : "Operations sidebar"
+          : ko
+            ? "정책 사이드바"
+            : "Policy sidebar"
+      }
       style={{ width }}
     >
       <div
@@ -375,11 +417,12 @@ export function ControlRail({
       <div className="control-tabs">
         <button aria-pressed={tab === "fleet"} onClick={() => onTab("fleet")}>
           <Bot size={15} />
-          {fleet} {frame && <span>{rows.length}</span>}
+          {fleet} {frame && <span>{frame.robots.length}</span>}
         </button>
         <button aria-pressed={tasks} onClick={() => onTab("tasks")}>
           <Package size={15} />
-          {taskTitle} {frame && <span>{active.length}</span>}
+          {taskTitle}{" "}
+          {frame && <span>{operationalSidebar?.count ?? active.length}</span>}
         </button>
         {trainingSettings != null && (
           <button
@@ -387,7 +430,13 @@ export function ControlRail({
             onClick={() => onTab("training")}
           >
             <SlidersHorizontal size={15} />
-            {ko ? "학습 설정" : "Training"}
+            {operationalSidebar
+              ? ko
+                ? "관제 설정"
+                : "Operations"
+              : ko
+                ? "학습 설정"
+                : "Training"}
           </button>
         )}
         <button onClick={close} aria-label={ko ? "닫기" : "Close"}>
@@ -399,9 +448,21 @@ export function ControlRail({
           className="rail-training"
           tabIndex={0}
           role="region"
-          aria-labelledby="training-title"
+          aria-label={
+            operationalSidebar
+              ? ko
+                ? "관제 설정"
+                : "Operations"
+              : ko
+                ? "학습 설정"
+                : "Training"
+          }
         >
           {trainingSettings}
+        </div>
+      ) : operationalSidebar ? (
+        <div className="min-h-0 flex-1 pt-3 overflow-auto">
+          {tasks ? operationalSidebar.tasks : operationalSidebar.fleet}
         </div>
       ) : frame ? (
         <FleetRoster

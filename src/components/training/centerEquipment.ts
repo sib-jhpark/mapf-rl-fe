@@ -354,6 +354,16 @@ function forkCarriage() {
   return p.finish();
 }
 
+// Live stackers use the same mast at its resting height, with no simulated load.
+export function restingStacker() {
+  return [
+    stackerBody(),
+    mastStage(0.339, zinc).translate(0, 0.41, 0),
+    mastStage(0.27, iron).translate(0, innerMastBase(surface), 0),
+    forkCarriage().translate(0, surface, 0),
+  ];
+}
+
 export function centerMachinery() {
   const group = new THREE.Group();
   group.name = "Roller AMRs, high-bay stackers and material flow";

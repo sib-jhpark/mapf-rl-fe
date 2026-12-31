@@ -139,7 +139,7 @@ export const RobotInspector: React.FC<RobotInspectorProps> = ({
                 )}
                 {(selectedNode.type === "place" ||
                   selectedNode.type === "workstation") && (
-                  <Inbox className="w-4 h-4 text-cyan-500" />
+                  <Inbox className="w-4 h-4 text-blue-500" />
                 )}
                 {selectedNode.type === "buffer" && (
                   <PauseCircle className="w-4 h-4 text-purple-500" />

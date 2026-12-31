@@ -10,6 +10,7 @@ import {
   EventValidationError,
 } from "../src/contracts/adapters/eventAdapter.ts";
 import { CoreWsClient } from "../src/services/websocket/client.ts";
+import { TelemetryClient } from "../src/services/websocket/telemetryClient.ts";
 import {
   NOMINAL_ROBOT_EVENT_1421,
   NOMINAL_ROBOT_EVENT_1422,
@@ -129,6 +130,23 @@ test("adaptOperationsEvent: consumes Core data and rejects unsupported entity ty
   );
 });
 
+test("switching transports cancels telemetry discovery without marking the next source stale", async (t) => {
+  let stale = 0;
+  let signal;
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    signal = options.signal;
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  });
+  const client = new TelemetryClient({ onStale: () => stale++ });
+  const starting = client.start();
+  client.stop();
+  assert.equal(signal.aborted, true);
+  await starting;
+  assert.equal(stale, 0);
+});
+
 test("CoreWsClient: requests reconciliation through onConnected on open", () => {
   const originalWebSocket = globalThis.WebSocket;
   const sockets = [];
@@ -155,6 +173,14 @@ test("CoreWsClient: requests reconciliation through onConnected on open", () => 
     sockets[0].onopen();
     assert.equal(connected, 1);
     assert.equal(client.state, "Reconciling");
+    client.disconnect();
+    client.connect();
+    sockets[1].readyState = FakeWebSocket.OPEN;
+    sockets[1].onopen();
+    sockets[0].onopen();
+    sockets[0].onclose();
+    assert.equal(connected, 2);
+    assert.equal(client.isConnected, true);
     client.disconnect();
   } finally {
     globalThis.WebSocket = originalWebSocket;

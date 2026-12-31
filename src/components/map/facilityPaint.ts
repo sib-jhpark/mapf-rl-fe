@@ -68,7 +68,7 @@ export function paintFacilities(
   const { width: W, height: H } = plan;
   const line = dark ? "#809ab6" : "#91a3b6";
   const warm = dark ? "#fbbf24" : "#d77a11",
-    cool = dark ? "#22d3ee" : "#07869d";
+    cool = dark ? "#66adff" : "#1767b8";
   function rect(x: number, y: number, w: number, h: number, color: string) {
     ctx.fillStyle = color;
     ctx.fillRect(x, H - y - h, w, h);
@@ -117,7 +117,7 @@ export function paintFacilities(
       px,
       dark,
     );
-  ctx.fillStyle = "#0891b2";
+  ctx.fillStyle = "#0071e3";
   ctx.font = "bold " + px * 0.76 + "px sans-serif";
   for (const { x, y, arrow } of plan.headings)
     ctx.fillText(arrow, (x + 0.15) * px, (H - y - 0.22) * px);

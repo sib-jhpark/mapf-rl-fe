@@ -130,9 +130,9 @@ function centerDetails(
         ? "#fbbf24"
         : "#f59e0b"
       : dark
-        ? "#22d3ee"
-        : "#06b6d4";
-    const accent = dark ? line : incoming ? "#b65c02" : "#087f98";
+        ? "#66adff"
+        : "#0071e3";
+    const accent = dark ? line : incoming ? "#b65c02" : "#155da8";
     const X = (u: number) => zone.cell(u, 0)[0] + 0.5;
     const Y = (v: number) => centerDepth - zone.cell(0, v)[1] - 0.5;
     for (const { tip, door, row } of lines) {
@@ -182,7 +182,7 @@ function centerDetails(
 const outlines: Partial<Record<RobotModel, Path2D>> = {};
 
 // The silhouette stays upright. Only the heading arrow and equipment turn.
-function drawBody(
+export function drawBody(
   ctx: CanvasRenderingContext2D,
   model: RobotModel,
   radius: number,
@@ -208,7 +208,7 @@ export function controlRobot(
   detailed: boolean,
 ) {
   const unit = row.equipment;
-  const model = row.vehicle?.type ?? unit?.model ?? "lift";
+  const model = row.vehicle?.type ?? unit?.model ?? row.robotModel ?? "lift";
   const direction = unit?.travelYaw ?? row.yaw;
   if (!detailed) {
     const compact = scale < 9;

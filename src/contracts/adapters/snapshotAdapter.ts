@@ -28,6 +28,7 @@ import type {
 } from "../../domain/incident/types.ts";
 import type { RasterMap } from "../../domain/map/types.ts";
 import { adaptRasterMap } from "./mapAdapter.ts";
+import { isRobotModel } from "../../domain/robot/types.ts";
 
 export const DEFAULT_CANONICAL_MAP: RasterMap = {
   contractVersion: "1.0.0",
@@ -230,6 +231,9 @@ export function adaptOperationsSnapshot(
 
       robots.push({
         id: String(entityId || `robot-${robots.length + 1}`),
+        robotModel: isRobotModel(payload.robotModel)
+          ? payload.robotModel
+          : "lift",
         contentDigestSha256,
         stateVersion:
           typeof entityVersion === "number"

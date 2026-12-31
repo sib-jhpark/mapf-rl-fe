@@ -185,7 +185,11 @@ export async function loadFleet(signal: AbortSignal) {
       pose
         .makeRotationY(r.yawRadians ?? labYaw(r.heading))
         .setPosition(x, 0, z);
-      if (center?.handling[i]?.model === "stacker") pose.scale(stackerScale);
+      if (
+        r.robotModel === "stacker" ||
+        center?.handling[i]?.model === "stacker"
+      )
+        pose.scale(stackerScale);
       pads.setMatrixAt(pads.count++, pose);
       if (!clean && r.held) holds.setMatrixAt(holds.count++, pose);
       const depth = -envelope.center.applyMatrix4(camera.matrixWorldInverse).z;

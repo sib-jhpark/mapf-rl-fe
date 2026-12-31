@@ -3,6 +3,14 @@ import { Plus, X } from "lucide-react";
 import { useOperations } from "../../app/providers/OperationsContext.tsx";
 import { useAppConfig } from "../../app/providers/ThemeLanguageContext.tsx";
 import { defaultApiClient } from "../../services/api/client.ts";
+import { getMapGeneration } from "../../services/maps/mapGeneration.ts";
+import type { RasterMap } from "../../domain/map/types.ts";
+import {
+  allRobotModels,
+  isRobotModel,
+  type RobotModel,
+} from "../../domain/robot/types.ts";
+import { robotModelLabel } from "../map/robotSymbols.ts";
 import type {
   CreateRobotRequest,
   ProvisioningOutcome,
@@ -20,25 +28,52 @@ import {
 } from "../../domain/robot/placement.ts";
 
 const storageKey = "mapf_pending_robot_creation";
-function recoverPending(): PendingCreation[] | null {
+function recoverPending(map: RasterMap, generation: number | null) {
   try {
-    return decodePendingCreation(sessionStorage.getItem(storageKey));
+    return decodePendingCreation(
+      sessionStorage.getItem(storageKey),
+      map,
+      generation,
+    );
   } catch {
     return null;
   }
 }
-function persist(value: PendingCreation[] | null) {
+function persist(value: PendingCreation[] | null, generation: number | null) {
   try {
-    if (value) sessionStorage.setItem(storageKey, JSON.stringify(value));
+    if (value)
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ generation, entries: value }),
+      );
     else sessionStorage.removeItem(storageKey);
   } catch {
     /* In-memory requests retain their idempotency keys. */
   }
 }
 export const RobotCreateForm: React.FC = () => {
+  const { snapshot, useFixture } = useOperations();
+  if (useFixture || !snapshot?.map) return null;
+  const { map } = snapshot;
+  const generation = getMapGeneration();
+  return (
+    <LiveRobotCreateForm
+      key={`${generation}:${map.mapId}:${map.revision}:${map.contentDigestSha256}`}
+      map={map}
+      generation={generation}
+    />
+  );
+};
+
+function LiveRobotCreateForm({
+  map,
+  generation,
+}: {
+  map: RasterMap;
+  generation: number | null;
+}) {
   const {
     snapshot,
-    useFixture,
     topology,
     setSelectedRobotId,
     refreshSnapshot,
@@ -50,7 +85,10 @@ export const RobotCreateForm: React.FC = () => {
   } = useOperations();
   const { t, language } = useAppConfig();
   const ko = language === "ko";
-  const [pending, setPending] = useState(recoverPending);
+  const [pending, setPending] = useState(() => recoverPending(map, generation));
+  const [robotModel, setRobotModel] = useState<RobotModel>(
+    pending?.[0].command.robotModel ?? "lift",
+  );
   const pendingRef = useRef(pending);
   const [open, setOpen] = useState(!!pending);
   const [available, setAvailable] = useState(false);
@@ -61,17 +99,15 @@ export const RobotCreateForm: React.FC = () => {
   const [pollError, setPollError] = useState(false);
   const submitting = useRef(false);
   const handled = useRef(new Set<string>());
-  const map = snapshot?.map;
-  const mapKey = map
-    ? `${map.mapId}:${map.revision}:${map.contentDigestSha256}`
-    : "";
-  const candidates =
-    map && topology
-      ? placementCandidates(map, topology.nodes, snapshot?.robots ?? [])
-      : [];
+  const mounted = useRef(false);
+  const isCurrent = () => mounted.current && generation === getMapGeneration();
+  const candidates = topology
+    ? placementCandidates(map, topology.nodes, snapshot?.robots ?? [])
+    : [];
   const save = (value: PendingCreation[] | null) => {
+    if (!isCurrent()) return;
     pendingRef.current = value;
-    persist(value);
+    persist(value, generation);
     setPending(value);
   };
   useEffect(() => {
@@ -79,16 +115,16 @@ export const RobotCreateForm: React.FC = () => {
       setIds([]);
       setError(null);
     }
-  }, [mapKey, setIds]);
+  }, [setIds]);
   useEffect(() => {
-    setRobotPlacementActive(open && !useFixture);
+    setRobotPlacementActive(open);
     return () => {
       setRobotPlacementActive(false);
       setIds([]);
     };
-  }, [open, useFixture, setRobotPlacementActive, setIds]);
+  }, [open, setRobotPlacementActive, setIds]);
   useEffect(() => {
-    if (!open || useFixture) return;
+    if (!open) return;
     robotPlacementClick.current = (id) => {
       if (pending || busy || mode !== "manual") return;
       if (ids.includes(id)) {
@@ -117,7 +153,6 @@ export const RobotCreateForm: React.FC = () => {
     };
   }, [
     open,
-    useFixture,
     pending,
     busy,
     mode,
@@ -128,14 +163,7 @@ export const RobotCreateForm: React.FC = () => {
     setIds,
   ]);
   useEffect(() => {
-    if (
-      pending &&
-      topology &&
-      map &&
-      pending[0].command.map.mapId === map.mapId &&
-      pending[0].command.map.revision === map.revision &&
-      pending[0].command.map.contentDigestSha256 === map.contentDigestSha256
-    ) {
+    if (pending && topology) {
       setIds(
         pending.flatMap((entry) =>
           topology.nodes
@@ -148,12 +176,9 @@ export const RobotCreateForm: React.FC = () => {
         ),
       );
     } else if (pending) setIds([]);
-  }, [pending, topology, mapKey, setIds]);
+  }, [pending, topology, setIds]);
   useEffect(() => {
-    if (useFixture) {
-      setAvailable(false);
-      return;
-    }
+    mounted.current = true;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function check() {
@@ -169,19 +194,21 @@ export const RobotCreateForm: React.FC = () => {
     }
     void check();
     return () => {
+      mounted.current = false;
       controller.abort();
       clearTimeout(timer);
     };
-  }, [useFixture]);
+  }, []);
   const hasWaiting = !!pending?.some(waiting);
   useEffect(() => {
-    if (!hasWaiting || useFixture) return;
+    if (!hasWaiting) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       let failed = false;
       const outcomes = new Map<string, ProvisioningOutcome>();
       for (const entry of pendingRef.current ?? []) {
+        if (!isCurrent()) return;
         if (!waiting(entry) || !entry.outcome) continue;
         try {
           const outcome = await defaultApiClient.robotProvisioning(
@@ -211,7 +238,7 @@ export const RobotCreateForm: React.FC = () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [hasWaiting, useFixture]);
+  }, [hasWaiting]);
   useEffect(() => {
     const ready =
       pending?.filter(
@@ -223,7 +250,7 @@ export const RobotCreateForm: React.FC = () => {
     ready.forEach((entry) => handled.current.add(entry.outcome!.robotId));
     void refreshSnapshot()
       .then(() => {
-        if (pendingRef.current?.length === 1)
+        if (isCurrent() && pendingRef.current?.length === 1)
           setSelectedRobotId(ready[0].outcome!.robotId);
       })
       .catch(() =>
@@ -236,11 +263,10 @@ export const RobotCreateForm: React.FC = () => {
   }, [pending, refreshSnapshot, setSelectedRobotId, ko]);
 
   async function submit() {
-    if (submitting.current || !available || useFixture) return;
+    if (submitting.current || !available || !isCurrent()) return;
     let entries = pendingRef.current;
     if (!entries) {
       if (
-        !map ||
         !ids.length ||
         ids.some((id) => !candidates.some((node) => node.id === id))
       ) {
@@ -257,6 +283,7 @@ export const RobotCreateForm: React.FC = () => {
           command: {
             contractVersion: "1.0.0",
             requestId: crypto.randomUUID(),
+            ...(robotModel !== "lift" && { robotModel }),
             map: {
               mapId: map.mapId,
               revision: map.revision,
@@ -272,21 +299,25 @@ export const RobotCreateForm: React.FC = () => {
     setBusy(true);
     setError(null);
     try {
-      await submitRobotBatch(entries, defaultApiClient, (value) =>
-        save(
-          (pendingRef.current ?? []).map((previous) =>
-            previous.command.requestId === value.command.requestId
-              ? value
-              : previous,
+      await submitRobotBatch(
+        entries,
+        defaultApiClient,
+        (value) =>
+          save(
+            (pendingRef.current ?? []).map((previous) =>
+              previous.command.requestId === value.command.requestId
+                ? value
+                : previous,
+            ),
           ),
-        ),
+        undefined,
+        isCurrent,
       );
     } finally {
       submitting.current = false;
       setBusy(false);
     }
   }
-  if (useFixture) return null;
   const unresolved = pending?.some(
     (entry) => (!entry.outcome && !entry.rejected) || entry.uncertain,
   );
@@ -310,7 +341,7 @@ export const RobotCreateForm: React.FC = () => {
         <>
           <button
             type="button"
-            disabled={!available || !map}
+            disabled={!available}
             onClick={() => {
               setOpen(true);
               setSelectedRobotId(null);
@@ -356,6 +387,23 @@ export const RobotCreateForm: React.FC = () => {
             className="space-y-2"
           >
             <fieldset disabled={!!pending || busy} className="space-y-2">
+              <label className="block">
+                {ko ? "로봇 종류" : "Robot type"}
+                <select
+                  className={`mt-1 block w-full ${inputClass}`}
+                  value={robotModel}
+                  onChange={(event) => {
+                    const model = event.target.value;
+                    if (isRobotModel(model)) setRobotModel(model);
+                  }}
+                >
+                  {allRobotModels.map((model) => (
+                    <option key={model} value={model}>
+                      {robotModelLabel(model, ko)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div
                 role="group"
                 aria-label={ko ? "입력 방식" : "Input mode"}
@@ -502,9 +550,7 @@ export const RobotCreateForm: React.FC = () => {
             {(!pending || pending.some(retryable)) && (
               <button
                 type="submit"
-                disabled={
-                  busy || !available || (!pending && (!map || !ids.length))
-                }
+                disabled={busy || !available || (!pending && !ids.length)}
                 className="w-full rounded-xl px-3 py-2 bg-[#0071E3] text-white disabled:opacity-40"
               >
                 {busy
@@ -541,4 +587,4 @@ export const RobotCreateForm: React.FC = () => {
       )}
     </div>
   );
-};
+}

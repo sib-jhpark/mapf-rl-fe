@@ -1,4 +1,4 @@
-import { transferDeck } from "./centerEquipment.ts";
+import { restingStacker, transferDeck } from "./centerEquipment.ts";
 import { isFulfillmentFrame } from "./fulfillmentDemo.ts";
 import { fulfillmentCells, starts } from "../../domain/map/fulfillment.ts";
 import { maxTrainingRobots } from "../../contracts/adapters/localTraining.ts";
@@ -432,6 +432,7 @@ function buildCargo(group: THREE.Group) {
     ),
   );
   const deck = batch("AGV roller deck", [transferDeck()], metal);
+  const stacker = batch("High-bay mast", restingStacker(), metal);
   const plate = batch("Lift plate", jack.plate, metal);
   const pistons = batch("Telescoping lift", jack.pistons, metal);
   const shadows = batch(
@@ -458,6 +459,7 @@ function buildCargo(group: THREE.Group) {
     ...loads.flat(),
     ...distant,
     deck,
+    stacker,
     plate,
     pistons,
     shadows,
@@ -503,12 +505,17 @@ function buildCargo(group: THREE.Group) {
     frame.robots.forEach((robot, i) => {
       // Only lift platforms accept these loads. Sorters carry individual cartons.
       const fc = frame.free === fulfillmentCells;
-      if (!fc && i >= 24) return;
+      if (!robot.robotModel && !fc && i >= 24) return;
       const { x, z } = scenePosition(map, robot);
       envelope.center.set(x, 0.3, z);
       if (!frustum.intersectsSphere(envelope)) return;
       pose.makeRotationY(robot.yawRadians ?? labYaw(robot.heading));
-      if (fc && starts[i].type === "G") {
+      const model = robot.robotModel ?? (fc ? starts[i].type : undefined);
+      if (model === "stacker") {
+        stacker.setMatrixAt(stacker.count++, pose.setPosition(x, 0, z));
+        return;
+      }
+      if (model === "G" || model === "roller") {
         deck.setMatrixAt(deck.count++, pose.setPosition(x, 0, z));
         return;
       }
@@ -538,7 +545,10 @@ export function createCargo() {
     frustum: THREE.Frustum,
     eye?: THREE.Vector3,
   ) {
-    group.visible = frame.free === fulfillmentCells || !!frame.cargo?.length;
+    group.visible =
+      !!frame.robotIds ||
+      frame.free === fulfillmentCells ||
+      !!frame.cargo?.length;
     if (!group.visible) return;
     render ??= buildCargo(group);
     render(frame, map, frustum, eye);

@@ -12,7 +12,7 @@ import { isTrainingActive } from "../../contracts/adapters/localTraining.ts";
 import { generateUuidV4 } from "../../utils/ids/ids.ts";
 import { OfflineBaselines } from "./OfflineBaselines.tsx";
 import { TrainingResults } from "./TrainingResults.tsx";
-import { TrainingMap } from "./TrainingMap.tsx";
+import { MapViewport } from "../map/MapViewport.tsx";
 import { trainingDefaults } from "./experimentRun.ts";
 import { useTraining } from "./useTraining.ts";
 
@@ -109,7 +109,7 @@ export const TrainingPanel = memo(function TrainingPanel({
         : "Trainer offline"
       : state;
   return (
-    <TrainingMap
+    <MapViewport
       mapActions={mapActions}
       active={active}
       context={p ? "G" + p.generation + " · " + (live ? stage : state) : state}
@@ -294,6 +294,6 @@ export const TrainingPanel = memo(function TrainingPanel({
       </section>
       <TrainingResults key={run?.runId} rows={p?.results} ko={ko} />
       <OfflineBaselines ko={ko} />
-    </TrainingMap>
+    </MapViewport>
   );
 });

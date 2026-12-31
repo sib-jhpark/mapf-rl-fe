@@ -11,6 +11,7 @@ export interface CreateRobotRequest {
   requestId: string;
   map: ProvisioningMap;
   start: StartCell;
+  robotModel?: "lift" | "roller" | "stacker" | "P" | "M" | "G";
 }
 
 export interface MotionProfile {

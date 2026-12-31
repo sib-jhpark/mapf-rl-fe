@@ -7,7 +7,7 @@ import { checkEdges, type Edge } from "../map/edges.ts";
 export type SourceMap = {
   mapId: string;
   revision: number;
-  generation: number;
+  generation?: number;
   stations: {
     column: number;
     row: number;

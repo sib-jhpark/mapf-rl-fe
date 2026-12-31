@@ -29,11 +29,20 @@ export function livePacket(
   if (!progress?.frame) return null;
   const { frame, generation, stage, caseIndex, updatedAt } = progress;
   const key = JSON.stringify([
-    runId, generation, stage, caseIndex, frame.scene, frame.kind,
-    frame.limit, frame.robots.length,
+    runId,
+    generation,
+    stage,
+    caseIndex,
+    frame.scene,
+    frame.kind,
+    frame.limit,
+    frame.robots.length,
   ]);
   return {
-    key, frame, context, updatedAt,
+    key,
+    frame,
+    context,
+    updatedAt,
     motion: live ? progress.motion : null,
   };
 }
@@ -93,18 +102,35 @@ export class LivePlayback {
     const previous = this.active;
     const head = latest.frame.tick;
     const first = firstTick(latest);
-    if (!previous || !sameScene(previous, latest) || head < previous.frame.tick) {
+    if (
+      !previous ||
+      !sameScene(previous, latest) ||
+      head < previous.frame.tick
+    ) {
       this.skipped = 0;
       this.active = latest;
-      const snap = deltaMs > 250 || !latest.motion || latest.frame.robots.some((r) => r.held);
+      const snap =
+        deltaMs > 250 ||
+        !latest.motion ||
+        latest.frame.robots.some((r) => r.held);
       this.cursor = snap ? head : Math.max(first, head - 4);
-    } else if (!latest.motion || deltaMs > 250 || (previous !== latest &&
-      latest.frame.robots.some((r, i) => r.held !== previous.frame.robots[i].held))) {
+    } else if (
+      !latest.motion ||
+      deltaMs > 250 ||
+      (previous !== latest &&
+        latest.frame.robots.some(
+          (r, i) => r.held !== previous.frame.robots[i].held,
+        ))
+    ) {
       // A protective hold, paused tab or missing history must never coast.
       this.skipped += Math.max(0, head - Math.floor(this.cursor) - 1);
       this.active = latest;
       this.cursor = head;
-    } else if (latest !== previous && first > this.cursor && this.cursor >= previous.frame.tick) {
+    } else if (
+      latest !== previous &&
+      first > this.cursor &&
+      this.cursor >= previous.frame.tick
+    ) {
       // Fast-forward with an explicit cut, never a fabricated path across a gap.
       this.skipped += Math.max(0, first - previous.frame.tick - 1);
       this.active = latest;
@@ -117,12 +143,25 @@ export class LivePlayback {
       // A normal 4 Hz poll adds two or three ticks. Stay at 1x through
       // that whole range to avoid a speed pulse on every response.
       const lag = end - this.cursor;
-      const rate = this.active !== latest ? 1 :
-        lag > 6 ? Math.min(2, 1 + (lag - 6) / 6) : lag < 1 ? 0.8 : 1;
-      this.cursor = Math.min(end, this.cursor + Math.max(0, deltaMs) * rate / 100);
+      const rate =
+        this.active !== latest
+          ? 1
+          : lag > 6
+            ? Math.min(2, 1 + (lag - 6) / 6)
+            : lag < 1
+              ? 0.8
+              : 1;
+      this.cursor = Math.min(
+        end,
+        this.cursor + (Math.max(0, deltaMs) * rate) / 100,
+      );
     }
     const packet = this.active!;
-    return { frame: livePoseAt(packet, this.cursor), packet, skipped: this.skipped };
+    return {
+      frame: livePoseAt(packet, this.cursor),
+      packet,
+      skipped: this.skipped,
+    };
   }
 }
 

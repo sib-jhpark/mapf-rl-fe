@@ -1,13 +1,15 @@
 import type { PlanCamera } from "./planCamera.ts";
 import { grids, type Point } from "../training/experimentMap.ts";
-type Memory = {
+export type ViewState = {
+  layers?: { labels: boolean; goals: boolean; trails: boolean; edges: boolean };
+  control?: boolean;
   plan?: ReturnType<PlanCamera["snapshot"]>;
   node?: number;
   scene?: { position: number[]; target: number[] };
   spatial?: boolean;
 };
-const views = new Map<string, Memory>();
-const known = new WeakMap<Point[], Memory>();
+const views = new Map<string, ViewState>();
+const known = new WeakMap<Point[], ViewState>();
 export function viewMemory(free: Point[]) {
   const hit = known.get(free);
   if (hit) return hit;

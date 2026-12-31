@@ -77,15 +77,21 @@ export class CoreWsClient {
     this.setState("ConnectingStream");
 
     try {
-      this.socket = new WebSocket(mapGenerationUrl(this.url), this.subprotocol);
+      const socket = new WebSocket(
+        mapGenerationUrl(this.url),
+        this.subprotocol,
+      );
+      this.socket = socket;
 
-      this.socket.onopen = () => {
+      socket.onopen = () => {
+        if (this.socket !== socket) return;
         this.backoff.reset();
         this.setState("Reconciling");
         this.onConnectedCallback?.();
       };
 
-      this.socket.onmessage = (event: MessageEvent) => {
+      socket.onmessage = (event: MessageEvent) => {
+        if (this.socket !== socket) return;
         try {
           const envelope = adaptStreamEnvelope(event.data);
           this.onMessageCallback?.(envelope);
@@ -95,12 +101,14 @@ export class CoreWsClient {
         }
       };
 
-      this.socket.onerror = () => {
+      socket.onerror = () => {
+        if (this.socket !== socket) return;
         const error = new Error("WebSocket transport error");
         this.onErrorCallback?.(error);
       };
 
-      this.socket.onclose = () => {
+      socket.onclose = () => {
+        if (this.socket !== socket) return;
         this.socket = null;
         this.clearTimers();
 

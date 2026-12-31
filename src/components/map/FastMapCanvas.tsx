@@ -966,7 +966,7 @@ export const FastMapCanvas: React.FC<FastMapCanvasProps> = ({
                     <Inbox className="w-4 h-4 text-emerald-500" />
                   )}
                   {selectedNodeDetails.node.type === "workstation" && (
-                    <Package className="w-4 h-4 text-cyan-500" />
+                    <Package className="w-4 h-4 text-blue-500" />
                   )}
                   {selectedNodeDetails.node.type === "waypoint" && (
                     <MapPin className="w-4 h-4 text-[#0071E3] dark:text-[#2997FF]" />

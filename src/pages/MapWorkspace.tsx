@@ -1,3 +1,6 @@
+import { MapActions, type MapCommand } from "../components/map/MapActions.tsx";
+import { FlaskConical } from "lucide-react";
+import { OverviewHost } from "../components/map/WorkspaceOverview.tsx";
 import { useEffect, useState } from "react";
 import { useOperations } from "../app/providers/OperationsContext.tsx";
 import { useLiveMapControl } from "../app/providers/LiveMapControl.tsx";
@@ -5,7 +8,7 @@ import { useAppConfig } from "../app/providers/ThemeLanguageContext.tsx";
 import { pagePaths, type NavTab } from "../app/navigation.ts";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Experiments } from "../components/training/Experiments.tsx";
-import { TrainingMap } from "../components/training/TrainingMap.tsx";
+import { MapViewport } from "../components/map/MapViewport.tsx";
 import { OperationsAlarms } from "../components/common/OperationsAlarms.tsx";
 import {
   checkGrid,
@@ -14,7 +17,11 @@ import {
   keyOf,
   type Saved,
 } from "../components/training/experimentMap.ts";
-import { methods, type Run } from "../components/training/experimentRun.ts";
+import {
+  experimentSpeedLimit,
+  methods,
+  type Run,
+} from "../components/training/experimentRun.ts";
 import {
   adaptTrajectory,
   type Trajectory,
@@ -29,7 +36,11 @@ const recordingKey = ({ run, id }: Recording) => run.runId + "/" + id;
 function Recordings({ initial, ko }: { initial?: Recording; ko: boolean }) {
   const [list, setList] = useState<Recording[]>([]);
   const [key, pick] = useState(initial ? recordingKey(initial) : "");
-  const [data, show] = useState<{ map: Saved; clip: Trajectory }>();
+  const [data, show] = useState<{
+    map: Saved;
+    clip: Trajectory;
+    maximum?: number;
+  }>();
   const [error, fail] = useState("");
   const [loaded, ready] = useState(false);
   useEffect(() => {
@@ -81,6 +92,7 @@ function Recordings({ initial, ko }: { initial?: Recording; ko: boolean }) {
           throw Error("Map revision mismatch");
         show({
           map,
+          maximum: experimentSpeedLimit(run.config),
           clip: adaptTrajectory(
             { ...raw, free: floor(map) },
             "continuous",
@@ -109,13 +121,14 @@ function Recordings({ initial, ko }: { initial?: Recording; ko: boolean }) {
     </select>
   );
   return data ? (
-    <TrainingMap
+    <MapViewport
       key={key}
       experiment={{
         name: data.map.name + " · v" + data.map.revision,
         status: ko ? "기록 재생" : "Recording",
         views: experimentViews(data.map),
         clip: data.clip,
+        maximum: data.maximum,
       }}
       active={false}
       live={false}
@@ -126,7 +139,7 @@ function Recordings({ initial, ko }: { initial?: Recording; ko: boolean }) {
       training={null}
     >
       {null}
-    </TrainingMap>
+    </MapViewport>
   ) : (
     <div className="m-auto p-6 text-sm">
       {selector}
@@ -154,6 +167,7 @@ export function MapWorkspace({
   const { state, available } = useLiveMapControl();
   const { snapshot, connectionState, transportMode, dismissNodeConfirmation } =
     useOperations();
+  const [command, setCommand] = useState<MapCommand>();
   const [initialMap, copy] = useState<Saved>();
   const [recording, setRecording] = useState<Recording>();
   const [pending, wait] = useState(false);
@@ -165,9 +179,11 @@ export function MapWorkspace({
       : new URLSearchParams(query).get("mode") === "replay"
         ? "replay"
         : "experiment";
+  const [catalog, showCatalog] = useState(false);
   const [mounted, mount] = useState(mode === "experiment");
   useEffect(() => {
     if (mode === "experiment") mount(true);
+    showCatalog(false);
     if (mode !== "operations") dismissNodeConfirmation();
   }, [mode]);
   function switchTo(next: Mode) {
@@ -213,10 +229,29 @@ export function MapWorkspace({
       wait(false);
     }
   }
+  const [overviewHost, setOverviewHost] = useState<HTMLDivElement | null>(null);
   const fixture = transportMode === "FIXTURE_STREAM";
+  const copyMap =
+    state && !fixture ? (
+      <button
+        disabled={
+          pending || !available || snapshot?.map?.mapId !== state.activeMapId
+        }
+        onClick={fromLive}
+      >
+        <FlaskConical size={16} />
+        <span>
+          {pending
+            ? "…"
+            : ko
+              ? "현재 운영 맵으로 실험"
+              : "Experiment on live map"}
+        </span>
+      </button>
+    ) : null;
   return (
     <div className="h-full min-h-0 flex flex-col">
-      <div className="mx-row relative z-40 text-xs px-4 py-2 border-b border-black/10 dark:border-white/10">
+      <div className="workspace-bar mx-row relative z-40 text-xs px-4 py-2 border-b border-black/10 dark:border-white/10">
         <div
           className="mx !border-none flex gap-1"
           role="group"
@@ -239,19 +274,7 @@ export function MapWorkspace({
             </button>
           ))}
         </div>
-        {mode === "operations" && state && !fixture && (
-          <button
-            className="font-medium text-blue-600 dark:text-blue-400 disabled:opacity-40"
-            disabled={
-              pending ||
-              !available ||
-              snapshot?.map?.mapId !== state.activeMapId
-            }
-            onClick={fromLive}
-          >
-            {pending ? "…" : ko ? "현재 맵으로 실험" : "Experiment on this map"}
-          </button>
-        )}
+        <div className="workspace-overview" ref={setOverviewHost} />
         {error && <span role="alert">{error}</span>}
         <div className="ml-auto flex items-center gap-2">
           <span>
@@ -270,18 +293,45 @@ export function MapWorkspace({
           (mode === "operations" ? "overflow-auto" : "relative")
         }
       >
-        {mode === "operations" && <OperationsPage />}
-        {(mounted || mode === "experiment") && (
-          <Experiments
-            initialMap={initialMap}
-            visible={mode === "experiment"}
-            onRecording={(run, id) => {
-              setRecording({ run, id });
-              switchTo("replay");
-            }}
-          />
-        )}
-        {mode === "replay" && <Recordings initial={recording} ko={ko} />}
+        <OverviewHost.Provider value={overviewHost}>
+          {mode === "operations" && (
+            <OperationsPage
+              openMaps={() => showCatalog(true)}
+              mapActions={
+                <MapActions
+                  blocked={pending}
+                  open={(action) => {
+                    setCommand(action);
+                    switchTo("experiment");
+                  }}
+                />
+              }
+              copyMap={copyMap}
+            />
+          )}
+          {(mounted || catalog || mode === "experiment") && (
+            <Experiments
+              catalogOpen={catalog && mode === "operations"}
+              closeCatalog={() => showCatalog(false)}
+              onExperiment={() => switchTo("experiment")}
+              onOperations={() => {
+                showCatalog(false);
+                if (mode !== "operations") switchTo("operations");
+              }}
+              copyMap={copyMap}
+              catalogError={error}
+              command={command}
+              handled={() => setCommand(undefined)}
+              initialMap={initialMap}
+              visible={mode === "experiment"}
+              onRecording={(run, id) => {
+                setRecording({ run, id });
+                switchTo("replay");
+              }}
+            />
+          )}
+          {mode === "replay" && <Recordings initial={recording} ko={ko} />}
+        </OverviewHost.Provider>
       </div>
     </div>
   );

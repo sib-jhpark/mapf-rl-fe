@@ -308,10 +308,10 @@ export function createTrainingWarehouse(
   // Share the north-up editor artwork and keep the edge layer independent of lighting.
   const grid = grids.get(free);
   let edgeLayer: THREE.Mesh | undefined;
-  if (grid && (grid.edges?.length || grid.sourceMap)) {
+  if (grid?.edges?.length) {
     const size = Math.min(40, Math.floor(2048 / Math.max(w, h)));
     const ctx = brush(w * size, h * size);
-    paintEdges(ctx, grid, size, { all: true });
+    paintEdges(ctx, grid, size, {});
     edgeLayer = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({
@@ -335,7 +335,7 @@ export function createTrainingWarehouse(
     for (const [index, type] of layout.symbols) {
       const tint = {
         pick: 0xfbbf24,
-        place: 0x22d3ee,
+        place: 0x459aff,
         buffer: 0xa78bfa,
         charger: 0x4ade80,
       }[type as "pick" | "place" | "buffer" | "charger"];
@@ -370,9 +370,9 @@ export function createTrainingWarehouse(
       if (symbol === "mobileRack") {
         for (const d of [-0.38, 0.38])
           for (const e of [-0.38, 0.38])
-            steel.box(0x0f766e, x + d, 0.5, z + e, 0.06, 1, 0.06);
+            steel.box(0x795638, x + d, 0.5, z + e, 0.06, 1, 0.06);
         for (const y of [0.16, 0.54, 0.94])
-          steel.box(0x14b8a6, x, y, z, 0.88, 0.07, 0.88);
+          steel.box(0xc0996c, x, y, z, 0.88, 0.07, 0.88);
         continue;
       }
       const height = symbol === "highBay" ? rackHeight + 1.5 : rackHeight;
