@@ -30,4 +30,4 @@ type(scope): concise English summary
 
 ## Recommended Codex profile
 
-Default to `Gemini 3.7 Flash` with `Medium` reasoning. Use `high` for real-time state architecture, complex map interactions, performance or broad UI redesigns.
+Default to `medium` reasoning. Use `high` for real-time state architecture, complex map interactions, performance or broad UI redesigns.
